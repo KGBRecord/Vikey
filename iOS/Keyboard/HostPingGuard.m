@@ -16,15 +16,22 @@ static NSInteger catches = 0;
 
 NSInteger VKHostPingGuardCatches(void) { return catches; }
 
-BOOL VKGuardHostCallback(Class cls) {
-    SEL sel = NSSelectorFromString(@"_willPerformHostCallback:");
-    Method m = cls ? class_getInstanceMethod(cls, sel) : NULL;
-    // only the shape we read in iOS 26.5 (one object argument, the callback block, returning nothing)
-    if (!m || method_getNumberOfArguments(m) != 3) return NO;
+static Method VKHostCallbackMethod(Class cls) {
+    Method m = cls ? class_getInstanceMethod(cls, NSSelectorFromString(@"_willPerformHostCallback:")) : NULL;
+    // only the shape we read in iOS 26.5: one argument, the callback block ("@?"), returning nothing
+    if (!m || method_getNumberOfArguments(m) != 3) return NULL;
     char ret[8] = {0}, arg[8] = {0};
     method_getReturnType(m, ret, sizeof ret);
     method_getArgumentType(m, 2, arg, sizeof arg);
-    if (ret[0] != 'v' || arg[0] != '@') return NO;
+    return strcmp(ret, "v") == 0 && strcmp(arg, "@?") == 0 ? m : NULL;
+}
+
+BOOL VKHostCallbackFits(Class cls) { return VKHostCallbackMethod(cls) != NULL; }
+
+BOOL VKGuardHostCallback(Class cls) {
+    SEL sel = NSSelectorFromString(@"_willPerformHostCallback:");
+    Method m = VKHostCallbackMethod(cls);
+    if (!m) return NO;
 
     void (*original)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(m);
     IMP guarded = imp_implementationWithBlock(^(id context, void (^callback)(void)) {

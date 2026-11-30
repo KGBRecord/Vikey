@@ -11,6 +11,11 @@ NS_ASSUME_NONNULL_BEGIN
 - (void)reply;
 @end
 
+/// Has `-_willPerformHostCallback:` taking a string, not a block: the guard must not wrap it.
+@interface VKFakeOtherShape : NSObject
+- (void)_willPerformHostCallback:(NSString *)name;
+@end
+
 /// Opens like iOS does: the callback is a block on this function's stack, gone once it returns. Counts into `runs`.
 void VKOpenWithStackBlock(VKFakeHostContext *context, NSInteger *runs);
 

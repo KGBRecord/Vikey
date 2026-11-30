@@ -30,6 +30,10 @@
 
 @end
 
+@implementation VKFakeOtherShape
+- (void)_willPerformHostCallback:(NSString *)name {}
+@end
+
 void VKOpenWithStackBlock(VKFakeHostContext *context, NSInteger *runs) {
     // a block literal passed straight to a method stays on the stack under ARC
     [context _willPerformHostCallback:^{ *runs += 1; }];

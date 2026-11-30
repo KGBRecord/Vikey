@@ -13,7 +13,7 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 **Fix.** `Keyboard/HostPingGuard.m` wraps that iOS method when the keyboard loads: an exception thrown before iOS goes on is caught, and Vikey goes on the way iOS does without the ping. An exception after that is not caught. If a future iOS changes the method, the guard is not installed.
 
-**Result.** In the simulator, with the same exception forced (DEBUG builds: `/tmp/vikey-host-ping-fault`): without the guard Vikey dies with the phones' stack and iOS swaps in its keyboard; with it, Vikey comes up (for that one opening without the field's return key and layout, which iOS didn't send), and the next opening is normal. Tests `HostPingGuardTests` (5).
+**Result.** In the simulator, with the same exception forced (DEBUG builds: `/tmp/vikey-host-ping-fault`): without the guard Vikey dies with the phones' stack and iOS swaps in its keyboard; with it, Vikey comes up (for that one opening without the field's return key and layout, which iOS didn't send), and the next opening is normal. Tests `HostPingGuardTests` (6).
 
 ## 69. A word typed twice: "hí hí" stays Vietnamese
 

@@ -51,9 +51,16 @@ final class HostPingGuardTests: XCTestCase {
         XCTAssertEqual(runs.pointee, 1)
     }
 
-    /// The real class in this iOS still has the method the guard wraps.
+    /// The real class in this iOS still has the method, in the shape the guard wraps (else the keyboard runs without it).
     func testIOSStillHasTheMethod() throws {
         let cls = try XCTUnwrap(NSClassFromString("EXExtensionContextImplementation"))
-        XCTAssertNotNil(class_getInstanceMethod(cls, NSSelectorFromString("_willPerformHostCallback:")))
+        XCTAssertTrue(VKHostCallbackFits(cls))
+    }
+
+    /// A method of that name taking something other than a block is left alone.
+    func testOtherShapesAreNotWrapped() {
+        XCTAssertFalse(VKHostCallbackFits(VKFakeOtherShape.self))
+        XCTAssertFalse(VKGuardHostCallback(VKFakeOtherShape.self))
+        XCTAssertFalse(VKHostCallbackFits(nil))
     }
 }
