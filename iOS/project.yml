@@ -111,7 +111,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.devuap.vikey.ios.tests
-        SWIFT_OBJC_BRIDGING_HEADER: Keyboard/Keyboard-Bridging-Header.h
+        SWIFT_OBJC_BRIDGING_HEADER: Tests/Tests-Bridging-Header.h
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/../Engine", "$(SRCROOT)/../Engine/platforms", "$(SRCROOT)/Shared"]
         GENERATE_INFOPLIST_FILE: YES
   # The keyboard's memory budget (MemoryTests/KeyboardMemoryTests.swift): a bundle of its own, so its process holds

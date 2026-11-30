@@ -5,6 +5,16 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 70. Opening the keyboard: iOS's own crash no longer takes Vikey down (iOS)
+
+**Status:** Agreed (built), 2026-11-30 (Tony: "Started seeing vikey crash again after upgrading my iphonr to the latest version. Ios 27.2.1", and he sees "the bare ios keyboard").
+
+**Cause.** Xcode's crash reports: 14 crashes from 12 phones in two weeks (Vikey 1.0.2-1.0.5, iOS 18.7, 26.5-26.6 and 27.0-27.3), all with the same stack and no Vikey code on it. When a text field asks for the keyboard, iOS's ExtensionFoundation (`-[EXExtensionContextImplementation _willPerformHostCallback:]`) pings the app through an XPC proxy before it starts the keyboard. Sometimes the proxy says it takes the ping and then throws "`-[_NSXPCDistantObject ___nsx_pingHost:]`: unrecognized selector" (on iOS 18, logging that failure throws instead). Nothing catches it, the keyboard's process dies, and iOS shows its bare keyboard. Read from iOS 26.5's ExtensionFoundation: when the proxy can't take the ping, iOS just goes on without it.
+
+**Fix.** `Keyboard/HostPingGuard.m` wraps that iOS method when the keyboard loads: an exception thrown before iOS goes on is caught, and Vikey goes on the way iOS does without the ping. An exception after that is not caught. If a future iOS changes the method, the guard is not installed.
+
+**Result.** In the simulator, with the same exception forced (DEBUG builds: `/tmp/vikey-host-ping-fault`): without the guard Vikey dies with the phones' stack and iOS swaps in its keyboard; with it, Vikey comes up (for that one opening without the field's return key and layout, which iOS didn't send), and the next opening is normal. Tests `HostPingGuardTests` (5).
+
 ## 69. A word typed twice: "hí hí" stays Vietnamese
 
 **Status:** Agreed (2026-11-26): a bug fix (a user's report, via Tony), in PR #146.
