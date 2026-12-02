@@ -32,7 +32,9 @@ enum LaunchLog {
         return (old ?? "") + files(in: folder).compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }.joined()
     }
 
+    /// Also tells the keyboard to drop the batches it still holds from before now (waiting without Full Access).
     static func clear() {
+        VKSettings.defaults.set(Date().timeIntervalSince1970, forKey: VKSettings.Key.launchLogCleared)
         guard let folder else { return }
         try? FileManager.default.removeItem(at: folder)
         try? FileManager.default.removeItem(at: legacyFile(of: folder))
@@ -65,6 +67,9 @@ enum LaunchLog {
                 blocks.append(("\(parts[0]) \(parts[1])", pid, kind))
             } else if let i = latest[pid] {   // by pid: two keyboard processes' lines can interleave
                 blocks[i].last = kind
+            } else {   // its start went out with the folder's oldest files: it begins here
+                latest[pid] = blocks.count
+                blocks.append(("\(parts[0]) \(parts[1])", pid, kind))
             }
         }
         for (i, b) in blocks.enumerated() {

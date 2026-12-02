@@ -60,6 +60,18 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(s.failures, 1)
     }
 
+    /// A keyboard process that lived through hundreds of openings: its first files went out with the folder's limit,
+    /// but its later lines still tell how it ended.
+    func testAProcessWhoseStartWentOutStillCounts() {
+        let log = """
+        2026-12-02 19:40:00 O pid=10 +400ms n=301 fa=1 mem=30MB
+        2026-12-02 19:40:09 X pid=10 n=301 mem=33MB peak=36MB
+        2026-12-02 19:41:00 O pid=10 +400ms n=302 fa=1 mem=30MB
+        """
+        let s = LaunchLog.summary(log, isRunning: { _ in false })
+        XCTAssertEqual(s.diedShown, ["2026-12-02 19:40:00"])
+    }
+
     /// Daylight saving ends: the local clock goes back an hour while a keyboard is up. Its close still counts.
     func testAClockGoingBackDoesntReorderAProcess() {
         let log = """
@@ -182,6 +194,22 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
         try "a S pid=1\n".write(to: dir.appendingPathComponent("group/" + LaunchLog.fileName), atomically: true, encoding: .utf8)
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\nc S pid=3\n")
+    }
+
+    /// The app cleared the log while batches waited in the keyboard (no Full Access): they never reach the app, and
+    /// lines after the clear do.
+    func testAClearDropsTheBatchesWaitingInTheKeyboard() throws {
+        let mine = liveFile(getpid())
+        let blocked = dir.appendingPathComponent("blocked")
+        try Data().write(to: blocked)
+        try append("old S pid=1\n", to: mine)
+        XCTAssertFalse(LaunchRecorder.move(live: mine, to: blocked.appendingPathComponent("launch-log"), clearedAt: 0))
+        let cleared = Date().timeIntervalSince1970 + 1   // the app clears
+        Thread.sleep(forTimeInterval: 1.1)
+        try append("new S pid=2\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, clearedAt: cleared))
+        XCTAssertEqual(LaunchLog.read(folder), "new S pid=2\n")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".moving") }, [])
     }
 
     func testTheFolderKeepsTheNewestBatches() throws {

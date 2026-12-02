@@ -46,7 +46,10 @@ enum LaunchRecorder {
     /// Moves this process's lines (`live`, written only by this process, on this queue), the files of keyboard
     /// processes that are gone and build 70's single file into the folder, oldest first. Without Full Access the app
     /// group is read-only: batches wait (the newest ~64 KB) for an opening with it. False when nothing moved.
-    @discardableResult static func move(live: URL, to folder: URL?, isAlive: (Int32) -> Bool = LaunchRecorder.isAlive) -> Bool {
+    /// Batches taken before `clearedAt` (the app's last clear) are dropped, not sent. (Read here, off the main thread,
+    /// not through VKSettings.defaults, which counts the keyboard's reads.)
+    @discardableResult static func move(live: URL, to folder: URL?, isAlive: (Int32) -> Bool = LaunchRecorder.isAlive,
+                                        clearedAt: Double = UserDefaults(suiteName: VKSettings.group)?.double(forKey: VKSettings.Key.launchLogCleared) ?? 0) -> Bool {
         let fm = FileManager.default
         let dir = live.deletingLastPathComponent(), prefix = LaunchLog.fileName + "."
         let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
@@ -58,8 +61,14 @@ enum LaunchRecorder {
             }
         }
         take(live, in: dir)
-        let waiting = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
+        var waiting = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
             .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".moving") }.sorted()
+        waiting.removeAll { b in
+            let taken = batchStamp.date(from: b.dropFirst(prefix.count).split(separator: "-").prefix(2).joined(separator: "-"))
+            guard let taken, taken.timeIntervalSince1970 < clearedAt else { return false }
+            unlink(dir.appendingPathComponent(b).path)
+            return true
+        }
         guard !waiting.isEmpty else { return false }
         var sent = false
         if let folder, (try? fm.createDirectory(at: folder, withIntermediateDirectories: true)) != nil {
