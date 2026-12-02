@@ -46,7 +46,7 @@ enum LaunchRecorder {
     /// Moves this process's lines (`live`, written only by this process, on this queue), the files of keyboard
     /// processes that are gone and build 70's single file into the folder, oldest first. Without Full Access the app
     /// group is read-only: batches wait (the newest ~64 KB) for an opening with it. False when nothing moved.
-    /// Batches taken before `clearedAt` (the app's last clear) are dropped, not sent. (Read here, off the main thread,
+    /// Lines written before `clearedAt` (the app's last clear) are dropped, not sent. (Read here, off the main thread,
     /// not through VKSettings.defaults, which counts the keyboard's reads.)
     @discardableResult static func move(live: URL, to folder: URL?, isAlive: (Int32) -> Bool = LaunchRecorder.isAlive,
                                         clearedAt: Double = UserDefaults(suiteName: VKSettings.group)?.double(forKey: VKSettings.Key.launchLogCleared) ?? 0) -> Bool {
@@ -61,20 +61,16 @@ enum LaunchRecorder {
             }
         }
         take(live, in: dir)
-        var waiting = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
+        let waiting = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
             .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".moving") }.sorted()
-        waiting.removeAll { b in
-            let taken = batchStamp.date(from: b.dropFirst(prefix.count).split(separator: "-").prefix(2).joined(separator: "-"))
-            guard let taken, taken.timeIntervalSince1970 < clearedAt else { return false }
-            unlink(dir.appendingPathComponent(b).path)
-            return true
-        }
         guard !waiting.isEmpty else { return false }
         var sent = false
         if let folder, (try? fm.createDirectory(at: folder, withIntermediateDirectories: true)) != nil {
             for b in waiting {
                 let batch = dir.appendingPathComponent(b)
-                guard let data = try? Data(contentsOf: batch) else { continue }
+                guard let all = try? Data(contentsOf: batch) else { continue }
+                let data = lines(of: all, since: clearedAt)
+                if data.isEmpty { unlink(batch.path); continue }   // all from before the app's last clear
                 let name = "launch-" + b.dropFirst(prefix.count).dropLast(".moving".count) + ".txt"
                 guard (try? data.write(to: folder.appendingPathComponent(name), options: .atomic)) != nil else { break }
                 unlink(batch.path)
@@ -91,6 +87,17 @@ enum LaunchRecorder {
             }
         }
         return sent
+    }
+
+    /// The lines written at or after `cutoff` (seconds since 1970), by each line's own time. Sending a batch again
+    /// filters it the same way, so it rewrites the same file.
+    static func lines(of data: Data, since cutoff: Double) -> Data {
+        guard cutoff > 0, let text = String(data: data, encoding: .utf8) else { return data }
+        let kept = text.split(separator: "\n").filter { line in
+            guard let t = stamp.date(from: String(line.prefix(19))) else { return true }
+            return t.timeIntervalSince1970 >= cutoff
+        }
+        return kept.isEmpty ? Data() : Data((kept.joined(separator: "\n") + "\n").utf8)
     }
 
     /// How many moved batches the folder keeps (two per opening, about a hundred bytes each).
@@ -143,7 +150,7 @@ enum LaunchRecorder {
         return "+\(Int(ms))ms"
     }
 
-    private static let stamp: DateFormatter = {   // used on the queue only
+    private static let stamp: DateFormatter = {   // used on the queue only (and by the tests)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd HH:mm:ss"

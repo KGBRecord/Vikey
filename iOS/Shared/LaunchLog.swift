@@ -45,15 +45,15 @@ enum LaunchLog {
     /// How the keyboard processes in a log ended. One still running isn't judged.
     struct Summary: Equatable {
         var openings = 0
-        /// The start times of processes that stopped at S (iOS's launch), at C (while Vikey loaded) and at O
-        /// (while the keyboard was up).
+        /// Processes that stopped at S (iOS's launch), at C (while Vikey loaded) and at O (while the keyboard was up):
+        /// the time of each one's last line. It stopped after that; the log can't tell how long after.
         var diedAtLaunch: [String] = [], diedLoading: [String] = [], diedShown: [String] = []
         var failures: Int { diedAtLaunch.count + diedLoading.count + diedShown.count }
     }
 
     static func summary(_ text: String, isRunning: (Int32) -> Bool = LaunchLog.isRunning) -> Summary {
         var s = Summary()
-        var blocks: [(start: String, pid: Int32, last: Character)] = []
+        var blocks: [(time: String, pid: Int32, last: Character)] = []
         var latest: [Int32: Int] = [:]   // pid → its process's block (a pid comes back after a reboot)
         // in the order written: each process's lines come from its own file, in its order (not sorted by the local
         // times, which a daylight-saving change can turn back)
@@ -67,6 +67,7 @@ enum LaunchLog {
                 blocks.append(("\(parts[0]) \(parts[1])", pid, kind))
             } else if let i = latest[pid] {   // by pid: two keyboard processes' lines can interleave
                 blocks[i].last = kind
+                blocks[i].time = "\(parts[0]) \(parts[1])"
             } else {   // its start went out with the folder's oldest files: it begins here
                 latest[pid] = blocks.count
                 blocks.append(("\(parts[0]) \(parts[1])", pid, kind))
@@ -75,9 +76,9 @@ enum LaunchLog {
         for (i, b) in blocks.enumerated() {
             if latest[b.pid] == i && isRunning(b.pid) { continue }   // still running: not judged
             switch b.last {
-            case "S": s.diedAtLaunch.append(b.start)
-            case "C": s.diedLoading.append(b.start)
-            case "O": s.diedShown.append(b.start)
+            case "S": s.diedAtLaunch.append(b.time)
+            case "C": s.diedLoading.append(b.time)
+            case "O": s.diedShown.append(b.time)
             default: break
             }
         }

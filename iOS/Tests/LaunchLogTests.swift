@@ -35,7 +35,7 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(s.openings, 3)
         XCTAssertEqual(s.diedAtLaunch, ["2026-12-02 19:41:00"])
         XCTAssertEqual(s.diedLoading, ["2026-12-02 19:42:00"])
-        XCTAssertEqual(s.diedShown, ["2026-12-02 19:43:00"])   // pid 14 is still running: not judged
+        XCTAssertEqual(s.diedShown, ["2026-12-02 19:43:01"])   // its last line; pid 14 is still running: not judged
         XCTAssertEqual(s.failures, 3)
         XCTAssertEqual(LaunchLog.summary(log, isRunning: { _ in false }).diedShown.count, 2)
         XCTAssertEqual(LaunchLog.summary(""), LaunchLog.Summary())
@@ -56,7 +56,7 @@ final class LaunchLogTests: XCTestCase {
         let s = LaunchLog.summary(log, isRunning: { $0 == 12 })
         XCTAssertEqual(s.openings, 2)
         XCTAssertEqual(s.diedAtLaunch, [])
-        XCTAssertEqual(s.diedShown, ["2026-12-02 19:40:00"])   // pid 11: shown, never closed, and gone
+        XCTAssertEqual(s.diedShown, ["2026-12-02 19:40:03"])   // pid 11: shown, never closed, and gone
         XCTAssertEqual(s.failures, 1)
     }
 
@@ -69,7 +69,7 @@ final class LaunchLogTests: XCTestCase {
         2026-12-02 19:41:00 O pid=10 +400ms n=302 fa=1 mem=30MB
         """
         let s = LaunchLog.summary(log, isRunning: { _ in false })
-        XCTAssertEqual(s.diedShown, ["2026-12-02 19:40:00"])
+        XCTAssertEqual(s.diedShown, ["2026-12-02 19:41:00"])
     }
 
     /// Daylight saving ends: the local clock goes back an hour while a keyboard is up. Its close still counts.
@@ -146,7 +146,7 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: alive))
         XCTAssertEqual(LaunchLog.read(folder), "2026-12-02 19:40:00 S pid=1\n2026-12-02 19:40:01 S pid=4242\n2026-12-02 19:40:02 C pid=4242\n2026-12-02 19:41:00 O pid=1\n")
         XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
-        XCTAssertEqual(LaunchLog.summary(LaunchLog.read(folder), isRunning: { $0 == 1 }).diedLoading, ["2026-12-02 19:40:01"])
+        XCTAssertEqual(LaunchLog.summary(LaunchLog.read(folder), isRunning: { $0 == 1 }).diedLoading, ["2026-12-02 19:40:02"])
     }
 
     /// A move cut off after taking the lines, or after sending a batch but before deleting it: the next move sends that
@@ -196,20 +196,25 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\nc S pid=3\n")
     }
 
-    /// The app cleared the log while batches waited in the keyboard (no Full Access): they never reach the app, and
-    /// lines after the clear do.
-    func testAClearDropsTheBatchesWaitingInTheKeyboard() throws {
-        let mine = liveFile(getpid())
+    /// The app cleared the log while lines waited in the keyboard (no Full Access): in a batch, in the file of a
+    /// process that's gone, or earlier in this process's own file. None reach the app; the lines after the clear do.
+    func testAClearDropsTheLinesWrittenBeforeIt() throws {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let cleared = (Date().timeIntervalSince1970).rounded(.down)
+        let before = f.string(from: Date(timeIntervalSince1970: cleared - 60))
+        let after = f.string(from: Date(timeIntervalSince1970: cleared + 60))
+        let mine = liveFile(getpid()), gone = liveFile(4243, "20261202-194001")
         let blocked = dir.appendingPathComponent("blocked")
         try Data().write(to: blocked)
-        try append("old S pid=1\n", to: mine)
-        XCTAssertFalse(LaunchRecorder.move(live: mine, to: blocked.appendingPathComponent("launch-log"), clearedAt: 0))
-        let cleared = Date().timeIntervalSince1970 + 1   // the app clears
-        Thread.sleep(forTimeInterval: 1.1)
-        try append("new S pid=2\n", to: mine)
-        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, clearedAt: cleared))
-        XCTAssertEqual(LaunchLog.read(folder), "new S pid=2\n")
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".moving") }, [])
+        try append("\(before) S pid=1\n", to: mine)
+        XCTAssertFalse(LaunchRecorder.move(live: mine, to: blocked.appendingPathComponent("launch-log"), clearedAt: 0))   // a batch waits
+        try append("\(before) S pid=4243\n", to: gone)
+        try append("\(before) C pid=\(getpid())\n\(after) O pid=\(getpid())\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: { $0 != 4243 }, clearedAt: cleared))
+        XCTAssertEqual(LaunchLog.read(folder), "\(after) O pid=\(getpid())\n")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted(), ["blocked", "group"])
     }
 
     func testTheFolderKeepsTheNewestBatches() throws {

@@ -1259,22 +1259,6 @@
         }
       }
     },
-    "Lần dừng gần nhất: %@": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Last stop: %@"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Lần dừng gần nhất: %@"
-          }
-        }
-      }
-    },
     "Gửi nhật ký khởi động": {
       "localizations": {
         "en": {
@@ -1303,6 +1287,22 @@
           "stringUnit": {
             "state": "translated",
             "value": "Xoá nhật ký khởi động"
+          }
+        }
+      }
+    },
+    "Lần dừng gần nhất: sau %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Last stop: after %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lần dừng gần nhất: sau %@"
           }
         }
       }
