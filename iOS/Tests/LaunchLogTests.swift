@@ -218,6 +218,22 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\nc S pid=3\n")
     }
 
+    /// Another process takes a running writer's file by mistake (the boot time jumped a minute or more): the writer
+    /// opens its file by name for every line, so its next line starts a new file, and both arrive.
+    func testAWriterWhoseFileWasTakenLosesNothing() throws {
+        let mine = liveFile(getpid()), writer = liveFile(4245, "20261202-194001")
+        try append("2026-12-02 19:40:00 S pid=1\n", to: mine)
+        try append("2026-12-02 19:40:01 S pid=4245\n", to: writer)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: { _ in true }, boot: VKBootTime() + 120))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: writer.path))   // taken while its writer runs
+        try append("2026-12-02 19:40:02 C pid=4245\n", to: writer)         // the writer's next line
+        try append("2026-12-02 19:40:03 O pid=1\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: { $0 != 4245 }))
+        XCTAssertEqual(LaunchLog.read(folder).split(separator: "\n").sorted(), [
+            "2026-12-02 19:40:00 S pid=1", "2026-12-02 19:40:01 S pid=4245", "2026-12-02 19:40:02 C pid=4245",
+            "2026-12-02 19:40:03 O pid=1"])
+    }
+
     /// The clock is set back an hour between this process's show and its close: the close still comes after.
     func testAClockSetBackKeepsAProcesssBatchesInOrder() throws {
         let mine = liveFile(getpid())
