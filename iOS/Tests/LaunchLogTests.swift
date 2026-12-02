@@ -107,10 +107,14 @@ final class LaunchLogTests: XCTestCase {
         var running: Set<Int32> = [4242]
         let alive: (Int32) -> Bool = { running.contains($0) }
         try append("2026-12-02 19:40:00 S pid=1\n", to: mine)
-        try append("2026-12-02 19:40:01 S pid=4242\n", to: other)   // it started while this process was up
+        // the other process opened its file (as LaunchMark.m does) and is between open and write during the move
+        let fd = open(other.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        XCTAssertEqual(write(fd, "2026-12-02 19:40:01 S pid=4242\n", 31), 31)
         XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: alive))
         XCTAssertEqual(LaunchLog.read(folder), "2026-12-02 19:40:00 S pid=1\n")
-        try append("2026-12-02 19:40:02 C pid=4242\n", to: other)   // it writes after that move
+        XCTAssertEqual(write(fd, "2026-12-02 19:40:02 C pid=4242\n", 31), 31)   // through the same descriptor, after
+        close(fd)
         XCTAssertEqual(try String(contentsOf: other, encoding: .utf8), "2026-12-02 19:40:01 S pid=4242\n2026-12-02 19:40:02 C pid=4242\n")
         running = []
         try append("2026-12-02 19:41:00 O pid=1\n", to: mine)
