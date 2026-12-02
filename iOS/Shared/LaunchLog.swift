@@ -13,12 +13,25 @@ import Foundation
 enum LaunchLog {
     static let fileName = "launch-log.txt"   // the same name as VK_LAUNCH_FILE in Keyboard/LaunchMark.h
 
-    static var sharedURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: VKSettings.group)?.appendingPathComponent(fileName)
+    /// The app group's launch-log folder: one file per move from the keyboard (Keyboard/LaunchRecorder.swift), named so
+    /// that sorting by name sorts by time.
+    static var folder: URL? {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: VKSettings.group)?
+            .appendingPathComponent("launch-log", isDirectory: true)
     }
 
-    static func read() -> String { sharedURL.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "" }
-    static func clear() { if let sharedURL { try? FileManager.default.removeItem(at: sharedURL) } }
+    static func files(in folder: URL) -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
+            .filter { $0.hasPrefix("launch-") && $0.hasSuffix(".txt") }.sorted()
+    }
+
+    /// The whole log, oldest first.
+    static func read(_ folder: URL? = folder) -> String {
+        guard let folder else { return "" }
+        return files(in: folder).compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }.joined()
+    }
+
+    static func clear() { if let folder { try? FileManager.default.removeItem(at: folder) } }
 
     /// How the keyboard processes in a log ended. The last process may still be running, so it isn't judged.
     struct Summary: Equatable {

@@ -71,31 +71,63 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(LaunchRecorder.ownURL.path, ProcessInfo.processInfo.environment["HOME"]! + "/Library/Caches/" + VK_LAUNCH_FILE)
     }
 
-    func testMoveAppendsInOrderAndEmptiesTheKeyboardsCopy() throws {
-        let own = dir.appendingPathComponent("own.txt"), shared = dir.appendingPathComponent("shared.txt")
+    func testMoveSendsEachBatchInOrderAndLeavesNothingBehind() throws {
+        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
         try "a S pid=1\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: shared))
+        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
         try "b C pid=1\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: shared))
-        XCTAssertEqual(try String(contentsOf: shared, encoding: .utf8), "a S pid=1\nb C pid=1\n")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: own.path))   // taken; a starting process writes a new one
-        XCTAssertFalse(LaunchRecorder.move(from: own, to: shared))   // nothing new
+        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb C pid=1\n")
+        XCTAssertEqual(LaunchLog.files(in: folder).count, 2)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["group"])   // own taken, no batch left
+        XCTAssertFalse(LaunchRecorder.move(from: own, to: folder))   // nothing new
     }
 
-    /// Without Full Access the app group can't be written: the keyboard keeps its lines, the newest 32 KB of them.
-    func testWithoutTheAppGroupTheLinesStay() throws {
-        let own = dir.appendingPathComponent("own.txt")
-        let nowhere = dir.appendingPathComponent("missing/shared.txt")
-        try "a S pid=1\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertFalse(LaunchRecorder.move(from: own, to: nowhere))
-        XCTAssertFalse(LaunchRecorder.move(from: own, to: nil))
-        XCTAssertEqual(try String(contentsOf: own, encoding: .utf8), "a S pid=1\n")
+    /// A move cut off after taking the lines, or after sending a batch but before deleting it: the next move sends that
+    /// batch, once.
+    func testAnInterruptedMoveIsSentOnceLater() throws {
+        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
+        let left = dir.appendingPathComponent("own.txt.19700101-000000.000-10-00001.moving")
+        try "a S pid=10\n".write(to: left, atomically: true, encoding: .utf8)   // taken, never sent
+        try "b S pid=11\n".write(to: own, atomically: true, encoding: .utf8)
+        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        XCTAssertEqual(LaunchLog.read(folder), "a S pid=10\nb S pid=11\n")
 
+        try "a S pid=10\n".write(to: left, atomically: true, encoding: .utf8)   // sent, but the batch is still there
+        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        XCTAssertEqual(LaunchLog.read(folder), "a S pid=10\nb S pid=11\n")    // the same file again, not a copy
+    }
+
+    /// Without Full Access the app group can't be written: the batches wait, the newest ~64 KB of them, and go with
+    /// the first opening that can write there.
+    func testWithoutTheAppGroupTheLinesWait() throws {
+        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
+        let blocked = dir.appendingPathComponent("blocked")
+        try Data().write(to: blocked)   // a file where the folder's parent should be: nothing can be written there
+        let readOnly = blocked.appendingPathComponent("launch-log")
+        try "a S pid=1\n".write(to: own, atomically: true, encoding: .utf8)
+        XCTAssertFalse(LaunchRecorder.move(from: own, to: readOnly))
+        XCTAssertFalse(LaunchRecorder.move(from: own, to: nil))
         let line = "2026-12-02 19:40:00 S pid=10 boot=900s\n"
-        try String(repeating: line, count: 2000).write(to: own, atomically: true, encoding: .utf8)   // ~78 KB
-        XCTAssertFalse(LaunchRecorder.move(from: own, to: nowhere))
-        let kept = try String(contentsOf: own, encoding: .utf8)
-        XCTAssertLessThanOrEqual(kept.utf8.count, 32_000)
-        XCTAssertTrue(kept.hasPrefix("2026-12-02"))   // cut at a line start
+        for _ in 0..<5 {   // ~20 KB a batch
+            try String(repeating: line, count: 500).write(to: own, atomically: true, encoding: .utf8)
+            XCTAssertFalse(LaunchRecorder.move(from: own, to: readOnly))
+        }
+        let waiting = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".moving") }
+        XCTAssertEqual(waiting.count, 3)   // 6 batches, the newest ~64 KB kept
+        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        XCTAssertEqual(LaunchLog.files(in: folder).count, 3)
+        XCTAssertFalse(LaunchLog.read(folder).contains("a S pid=1"))   // the oldest went first
+    }
+
+    func testTheFolderKeepsTheNewestBatches() throws {
+        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
+        for i in 0..<(LaunchRecorder.keptFiles + 5) {
+            try "\(i) O pid=1\n".write(to: own, atomically: true, encoding: .utf8)
+            XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        }
+        let lines = LaunchLog.read(folder).split(separator: "\n")
+        XCTAssertEqual(lines.count, LaunchRecorder.keptFiles)
+        XCTAssertEqual(lines.first, "5 O pid=1")
     }
 }
