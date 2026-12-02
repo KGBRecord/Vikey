@@ -40,7 +40,7 @@ enum LaunchLog {
 
     private static func legacyFile(of folder: URL) -> URL { folder.deletingLastPathComponent().appendingPathComponent(fileName) }
 
-    /// How the keyboard processes in a log ended. The last process may still be running, so it isn't judged.
+    /// How the keyboard processes in a log ended. One still running isn't judged.
     struct Summary: Equatable {
         var openings = 0
         /// The start times of processes that stopped at S (iOS's launch), at C (while Vikey loaded) and at O
@@ -49,22 +49,27 @@ enum LaunchLog {
         var failures: Int { diedAtLaunch.count + diedLoading.count + diedShown.count }
     }
 
-    static func summary(_ text: String) -> Summary {
+    static func summary(_ text: String, isRunning: (Int32) -> Bool = LaunchLog.isRunning) -> Summary {
         var s = Summary()
-        var blocks: [(start: String, last: Character)] = []
-        var latest: [Substring: Int] = [:]   // pid → its process's block (a pid comes back after a reboot)
-        for line in text.split(separator: "\n") {
+        var blocks: [(start: String, pid: Int32, last: Character)] = []
+        var latest: [Int32: Int] = [:]   // pid → its process's block (a pid comes back after a reboot)
+        // in time order: the folder's files are in the order they were moved, not always the order things happened
+        let lines = text.split(separator: "\n").enumerated()
+            .sorted { ($0.element.prefix(19), $0.offset) < ($1.element.prefix(19), $1.offset) }.map(\.element)
+        for line in lines {
             let parts = line.split(separator: " ")
-            guard parts.count >= 4, parts[2].count == 1, let kind = parts[2].first, parts[3].hasPrefix("pid=") else { continue }
+            guard parts.count >= 4, parts[2].count == 1, let kind = parts[2].first, parts[3].hasPrefix("pid="),
+                  let pid = Int32(parts[3].dropFirst(4)) else { continue }
             if kind == "O" { s.openings += 1 }
             if kind == "S" {
-                latest[parts[3]] = blocks.count
-                blocks.append(("\(parts[0]) \(parts[1])", kind))
-            } else if let i = latest[parts[3]] {   // by pid: two keyboard processes' lines can interleave
+                latest[pid] = blocks.count
+                blocks.append(("\(parts[0]) \(parts[1])", pid, kind))
+            } else if let i = latest[pid] {   // by pid: two keyboard processes' lines can interleave
                 blocks[i].last = kind
             }
         }
-        for b in blocks.dropLast() {
+        for (i, b) in blocks.enumerated() {
+            if latest[b.pid] == i && isRunning(b.pid) { continue }   // still running: not judged
             switch b.last {
             case "S": s.diedAtLaunch.append(b.start)
             case "C": s.diedLoading.append(b.start)
@@ -74,4 +79,7 @@ enum LaunchLog {
         }
         return s
     }
+
+    /// Whether a process exists (one that can't be signalled, EPERM, does): a keyboard process still running.
+    static func isRunning(_ pid: Int32) -> Bool { pid > 0 && (kill(pid, 0) == 0 || errno != ESRCH) }
 }

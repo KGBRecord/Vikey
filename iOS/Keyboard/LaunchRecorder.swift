@@ -1,15 +1,23 @@
 import Foundation
 
 /// The keyboard's side of the launch log (Shared/LaunchLog.swift): the C, O and X lines, then, once the keyboard is
-/// up, the move into the app group's launch-log folder. All file work runs on one utility queue, after the moment it records.
+/// up, the move into the app group's launch-log folder. All file work runs on one utility queue, after the moment it
+/// records.
+///
+/// No lock: iOS kills a keyboard it suspends while it holds a file lock in the app group (0xdead10cc), the kind of
+/// stop this log is for. Instead no file is ever written by two processes:
+/// - each process writes only its own file, `launch-log.txt.<time>-<pid>.live` (LaunchMark.m starts it);
+/// - only its process turns it into a batch (`launch-log.txt.<time>-<pid>-<n>.moving`), by renaming it on this queue
+///   after its own writes; a process that is gone writes nothing, so anyone may take its file;
+/// - each batch becomes its own file in the folder, written whole (atomically) and named after the batch, then the
+///   batch is deleted. A move cut off anywhere leaves the batch, and sending it again rewrites the same file.
 enum LaunchRecorder {
     private static let queue = DispatchQueue(label: "vikey.launchlog", qos: .utility)
     private static var openings = 0
     /// Off under XCTest: the keyboard tests open hundreds of keyboards, and the simulator lets them write the app group.
     private static let on = NSClassFromString("XCTestCase") == nil
-    /// The keyboard's own copy, where LaunchMark.m writes its first line (from $HOME, as it does).
-    static let ownURL = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory())
-        .appendingPathComponent("Library/Caches/" + LaunchLog.fileName)
+    /// This process's own file, which LaunchMark.m started.
+    static let liveURL: URL? = VKLaunchLogPath().map { URL(fileURLWithPath: String(cString: $0)) }
     static let sharedFolder: URL? = LaunchLog.folder
 
     /// Vikey's controller is loading (loadView).
@@ -24,7 +32,7 @@ enum LaunchRecorder {
     static func shown(fullAccess: Bool) {
         openings += 1
         add("O", "\(sinceLaunch()) n=\(openings) fa=\(fullAccess ? 1 : 0) mem=\(Int(Footprint.read()?.now ?? 0))MB")
-        if on { queue.async { _ = move(from: ownURL, to: sharedFolder) } }
+        if on, let liveURL { queue.async { _ = move(live: liveURL, to: sharedFolder) } }
     }
 
     /// The keyboard is going away (viewWillDisappear).
@@ -33,43 +41,40 @@ enum LaunchRecorder {
         add("X", "n=\(openings) mem=\(Int(m?.now ?? 0))MB peak=\(Int(m?.peak ?? 0))MB")
     }
 
-    /// Moves the keyboard's lines into the app group's launch-log folder. No lock: iOS kills a keyboard it suspends
-    /// while it holds a file lock in the app group (0xdead10cc), the kind of stop this log is for. Instead:
-    /// - the lines are taken by renaming the keyboard's file to a batch (`<file>.<time>-<pid>-<n>.moving`); a process
-    ///   starting meanwhile writes a new file, taken next time;
-    /// - each batch becomes its own file in the folder, written whole (atomically) and named after the batch, then the
-    ///   batch is deleted. A move cut off anywhere leaves the batch, and sending it again rewrites the same file: no
-    ///   line is lost or doubled. Nothing in the folder is ever appended to or rewritten in place.
-    /// Without Full Access the app group is read-only: batches wait (the newest ~64 KB) for an opening with it.
-    /// False when nothing moved.
-    @discardableResult static func move(from own: URL, to folder: URL?) -> Bool {
+    /// Moves this process's lines (`live`, written only by this process, on this queue), the files of keyboard
+    /// processes that are gone and build 70's single file into the folder, oldest first. Without Full Access the app
+    /// group is read-only: batches wait (the newest ~64 KB) for an opening with it. False when nothing moved.
+    @discardableResult static func move(live: URL, to folder: URL?, isAlive: (Int32) -> Bool = LaunchRecorder.isAlive) -> Bool {
         let fm = FileManager.default
-        let ownDir = own.deletingLastPathComponent(), prefix = own.lastPathComponent + "."
-        if let size = (try? fm.attributesOfItem(atPath: own.path)[.size] as? Int) ?? nil, size > 0 {
-            batches += 1
-            let name = "\(prefix)\(batchStamp.string(from: Date()))-\(getpid())-\(String(format: "%05d", batches)).moving"
-            _ = rename(own.path, ownDir.appendingPathComponent(name).path)
+        let dir = live.deletingLastPathComponent(), prefix = LaunchLog.fileName + "."
+        let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+        // older lines first: build 70's file, then processes that are gone, then this one
+        if names.contains(LaunchLog.fileName) { take(dir.appendingPathComponent(LaunchLog.fileName), in: dir) }
+        for n in names.sorted() where n.hasPrefix(prefix) && n.hasSuffix(".live") && n != live.lastPathComponent {
+            if let pid = Int32(n.dropLast(".live".count).split(separator: "-").last ?? ""), !isAlive(pid) {
+                take(dir.appendingPathComponent(n), in: dir)
+            }
         }
-        let waiting = ((try? fm.contentsOfDirectory(atPath: ownDir.path)) ?? [])
-            .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".moving") }.sorted()   // oldest first
+        take(live, in: dir)
+        let waiting = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
+            .filter { $0.hasPrefix(prefix) && $0.hasSuffix(".moving") }.sorted()
         guard !waiting.isEmpty else { return false }
         var sent = false
         if let folder, (try? fm.createDirectory(at: folder, withIntermediateDirectories: true)) != nil {
             for b in waiting {
-                let batch = ownDir.appendingPathComponent(b)
+                let batch = dir.appendingPathComponent(b)
                 guard let data = try? Data(contentsOf: batch) else { continue }
                 let name = "launch-" + b.dropFirst(prefix.count).dropLast(".moving".count) + ".txt"
                 guard (try? data.write(to: folder.appendingPathComponent(name), options: .atomic)) != nil else { break }
                 unlink(batch.path)
                 sent = true
             }
-            let files = LaunchLog.files(in: folder)
-            for f in files.dropLast(keptFiles) { unlink(folder.appendingPathComponent(f).path) }
+            for f in LaunchLog.files(in: folder).dropLast(keptFiles) { unlink(folder.appendingPathComponent(f).path) }
         }
         if !sent {   // keep the newest ~64 KB of waiting batches
             var total = 0
             for b in waiting.reversed() {
-                let path = ownDir.appendingPathComponent(b).path
+                let path = dir.appendingPathComponent(b).path
                 total += ((try? fm.attributesOfItem(atPath: path)[.size] as? Int) ?? nil) ?? 0
                 if total > 64_000 { unlink(path) }
             }
@@ -77,10 +82,22 @@ enum LaunchRecorder {
         return sent
     }
 
-    private static var batches = 0   // this process's, for unique batch names (moves run on the queue)
-
     /// How many moved batches the folder keeps (one per opening, a few hundred bytes each).
     static let keptFiles = 300
+
+    /// A process that no longer exists can't write to its file. One that can't be signalled (EPERM) counts as alive.
+    static func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno != ESRCH }
+
+    private static var batches = 0   // for unique batch names (moves run on the queue)
+
+    /// Renames a file that nothing writes to anymore into the next batch, unless it's empty.
+    private static func take(_ file: URL, in dir: URL) {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil else { return }
+        guard size > 0 else { unlink(file.path); return }
+        batches += 1
+        let name = "\(LaunchLog.fileName).\(batchStamp.string(from: Date()))-\(getpid())-\(String(format: "%05d", batches)).moving"
+        _ = rename(file.path, dir.appendingPathComponent(name).path)
+    }
 
     /// Appends with one O_APPEND write (LaunchMark.m writes the same way).
     private static func append(_ data: Data, to url: URL) -> Bool {
@@ -98,11 +115,11 @@ enum LaunchRecorder {
     }()
 
     private static func add(_ kind: String, _ text: String) {
-        guard on else { return }
+        guard on, let liveURL else { return }
         let now = Date(), pid = getpid()
         queue.async {
             let line = "\(stamp.string(from: now)) \(kind) pid=\(pid) \(text)\n"
-            _ = append(Data(line.utf8), to: ownURL)
+            _ = append(Data(line.utf8), to: liveURL)
         }
     }
 

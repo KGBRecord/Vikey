@@ -31,12 +31,13 @@ final class LaunchLogTests: XCTestCase {
         2026-12-02 19:44:00 C pid=14 +150ms v=1.0.6(70) ios=27.2.1
         2026-12-02 19:44:01 O pid=14 +380ms n=1 fa=1 mem=29MB
         """
-        let s = LaunchLog.summary(log)
+        let s = LaunchLog.summary(log, isRunning: { $0 == 14 })
         XCTAssertEqual(s.openings, 3)
         XCTAssertEqual(s.diedAtLaunch, ["2026-12-02 19:41:00"])
         XCTAssertEqual(s.diedLoading, ["2026-12-02 19:42:00"])
-        XCTAssertEqual(s.diedShown, ["2026-12-02 19:43:00"])   // pid 14 is the last one: it may still be running
+        XCTAssertEqual(s.diedShown, ["2026-12-02 19:43:00"])   // pid 14 is still running: not judged
         XCTAssertEqual(s.failures, 3)
+        XCTAssertEqual(LaunchLog.summary(log, isRunning: { _ in false }).diedShown.count, 2)
         XCTAssertEqual(LaunchLog.summary(""), LaunchLog.Summary())
     }
 
@@ -52,88 +53,125 @@ final class LaunchLogTests: XCTestCase {
         2026-12-02 19:40:03 O pid=11 +400ms n=1 fa=1 mem=30MB
         2026-12-02 19:41:00 S pid=12 boot=960s
         """
-        let s = LaunchLog.summary(log)
+        let s = LaunchLog.summary(log, isRunning: { $0 == 12 })
         XCTAssertEqual(s.openings, 2)
         XCTAssertEqual(s.diedAtLaunch, [])
-        XCTAssertEqual(s.diedShown, ["2026-12-02 19:40:00"])   // pid 11: shown, never closed, and not the last process
+        XCTAssertEqual(s.diedShown, ["2026-12-02 19:40:00"])   // pid 11: shown, never closed, and gone
         XCTAssertEqual(s.failures, 1)
     }
 
-    /// LaunchMark.m's line, in the format the summary reads, in the file the recorder moves.
+    /// LaunchMark.m's line, in the format the summary reads, in this process's own file.
     func testLaunchLineIsReadable() throws {
         let file = dir.appendingPathComponent("own.txt")
         VKWriteLaunchLine(file.path)
         let line = try String(contentsOf: file, encoding: .utf8)
         XCTAssertTrue(line.range(of: #"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d S pid=\#(getpid()) boot=\d+s\n$"#, options: .regularExpression) != nil, line)
-        XCTAssertEqual(LaunchLog.summary(line + "next 00:00:00 S pid=0\n").diedAtLaunch.count, 1)
-        XCTAssertGreaterThan(VKLaunchUptime(), 0)   // the constructor ran when this process loaded the keyboard's code
+        XCTAssertEqual(LaunchLog.summary(line, isRunning: { _ in false }).diedAtLaunch.count, 1)
         XCTAssertEqual(LaunchLog.fileName, VK_LAUNCH_FILE)
-        XCTAssertEqual(LaunchRecorder.ownURL.path, ProcessInfo.processInfo.environment["HOME"]! + "/Library/Caches/" + VK_LAUNCH_FILE)
+        // the constructor ran when this process loaded the keyboard's code, into a file of this process's own
+        XCTAssertGreaterThan(VKLaunchUptime(), 0)
+        let live = try XCTUnwrap(LaunchRecorder.liveURL)
+        XCTAssertEqual(live.deletingLastPathComponent().path, ProcessInfo.processInfo.environment["HOME"]! + "/Library/Caches")
+        XCTAssertTrue(live.lastPathComponent.range(of: #"^launch-log\.txt\.\d{8}-\d{6}-\#(getpid())\.live$"#, options: .regularExpression) != nil)
+        XCTAssertTrue(try String(contentsOf: live, encoding: .utf8).contains(" S pid=\(getpid()) "))
     }
 
+    private func liveFile(_ pid: Int32, _ time: String = "20261202-194000") -> URL {
+        dir.appendingPathComponent("launch-log.txt.\(time)-\(pid).live")
+    }
+
+    private func append(_ text: String, to url: URL) throws {
+        if let h = try? FileHandle(forWritingTo: url) { try h.seekToEnd(); try h.write(contentsOf: Data(text.utf8)); try h.close() }
+        else { try text.write(to: url, atomically: false, encoding: .utf8) }
+    }
+
+    private var folder: URL { dir.appendingPathComponent("group/launch-log") }
+
     func testMoveSendsEachBatchInOrderAndLeavesNothingBehind() throws {
-        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
-        try "a S pid=1\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
-        try "b C pid=1\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        let mine = liveFile(getpid())
+        try append("a S pid=1\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
+        try append("b C pid=1\n", to: mine)   // this process goes on writing: a new file
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb C pid=1\n")
         XCTAssertEqual(LaunchLog.files(in: folder).count, 2)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["group"])   // own taken, no batch left
-        XCTAssertFalse(LaunchRecorder.move(from: own, to: folder))   // nothing new
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), ["group"])   // nothing left behind
+        XCTAssertFalse(LaunchRecorder.move(live: mine, to: folder))   // nothing new
+    }
+
+    /// Two keyboard processes at once: a move never takes the file of a process that is still running, so that
+    /// process's later lines (its S line from LaunchMark.m, or C/O/X) can't land in a batch already sent. Once the
+    /// process is gone, its file goes, all of it, once.
+    func testAnotherProcesssFileStaysWhileItRuns() throws {
+        let mine = liveFile(getpid()), other = liveFile(4242, "20261202-194001")
+        var running: Set<Int32> = [4242]
+        let alive: (Int32) -> Bool = { running.contains($0) }
+        try append("2026-12-02 19:40:00 S pid=1\n", to: mine)
+        try append("2026-12-02 19:40:01 S pid=4242\n", to: other)   // it started while this process was up
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: alive))
+        XCTAssertEqual(LaunchLog.read(folder), "2026-12-02 19:40:00 S pid=1\n")
+        try append("2026-12-02 19:40:02 C pid=4242\n", to: other)   // it writes after that move
+        XCTAssertEqual(try String(contentsOf: other, encoding: .utf8), "2026-12-02 19:40:01 S pid=4242\n2026-12-02 19:40:02 C pid=4242\n")
+        running = []
+        try append("2026-12-02 19:41:00 O pid=1\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: alive))
+        XCTAssertEqual(LaunchLog.read(folder), "2026-12-02 19:40:00 S pid=1\n2026-12-02 19:40:01 S pid=4242\n2026-12-02 19:40:02 C pid=4242\n2026-12-02 19:41:00 O pid=1\n")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
+        XCTAssertEqual(LaunchLog.summary(LaunchLog.read(folder), isRunning: { $0 == 1 }).diedLoading, ["2026-12-02 19:40:01"])
     }
 
     /// A move cut off after taking the lines, or after sending a batch but before deleting it: the next move sends that
     /// batch, once.
     func testAnInterruptedMoveIsSentOnceLater() throws {
-        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
-        let left = dir.appendingPathComponent("own.txt.19700101-000000.000-10-00001.moving")
+        let mine = liveFile(getpid())
+        let left = dir.appendingPathComponent("launch-log.txt.19700101-000000.000-10-00001.moving")
         try "a S pid=10\n".write(to: left, atomically: true, encoding: .utf8)   // taken, never sent
-        try "b S pid=11\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        try append("b S pid=11\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=10\nb S pid=11\n")
 
         try "a S pid=10\n".write(to: left, atomically: true, encoding: .utf8)   // sent, but the batch is still there
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=10\nb S pid=11\n")    // the same file again, not a copy
     }
 
     /// Without Full Access the app group can't be written: the batches wait, the newest ~64 KB of them, and go with
     /// the first opening that can write there.
     func testWithoutTheAppGroupTheLinesWait() throws {
-        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
+        let mine = liveFile(getpid())
         let blocked = dir.appendingPathComponent("blocked")
         try Data().write(to: blocked)   // a file where the folder's parent should be: nothing can be written there
         let readOnly = blocked.appendingPathComponent("launch-log")
-        try "a S pid=1\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertFalse(LaunchRecorder.move(from: own, to: readOnly))
-        XCTAssertFalse(LaunchRecorder.move(from: own, to: nil))
+        try append("a S pid=1\n", to: mine)
+        XCTAssertFalse(LaunchRecorder.move(live: mine, to: readOnly))
+        XCTAssertFalse(LaunchRecorder.move(live: mine, to: nil))
         let line = "2026-12-02 19:40:00 S pid=10 boot=900s\n"
         for _ in 0..<5 {   // ~20 KB a batch
-            try String(repeating: line, count: 500).write(to: own, atomically: true, encoding: .utf8)
-            XCTAssertFalse(LaunchRecorder.move(from: own, to: readOnly))
+            try append(String(repeating: line, count: 500), to: mine)
+            XCTAssertFalse(LaunchRecorder.move(live: mine, to: readOnly))
         }
         let waiting = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasSuffix(".moving") }
         XCTAssertEqual(waiting.count, 3)   // 6 batches, the newest ~64 KB kept
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
         XCTAssertEqual(LaunchLog.files(in: folder).count, 3)
         XCTAssertFalse(LaunchLog.read(folder).contains("a S pid=1"))   // the oldest went first
     }
 
-    /// Build 70 wrote one file next to the folder: the app still reads it, first, and clears it with the rest.
-    func testBuild70sFileIsReadFirst() throws {
-        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
-        try "b S pid=2\n".write(to: own, atomically: true, encoding: .utf8)
-        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+    /// Build 70 wrote one file in each place: the keyboard sends its own first, and the app reads the app group's first.
+    func testBuild70sFilesComeFirst() throws {
+        let mine = liveFile(getpid())
+        try "b S pid=2\n".write(to: dir.appendingPathComponent(LaunchLog.fileName), atomically: true, encoding: .utf8)
+        try append("c S pid=3\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
         try "a S pid=1\n".write(to: dir.appendingPathComponent("group/" + LaunchLog.fileName), atomically: true, encoding: .utf8)
-        XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\n")
+        XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\nc S pid=3\n")
     }
 
     func testTheFolderKeepsTheNewestBatches() throws {
-        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
+        let mine = liveFile(getpid())
         for i in 0..<(LaunchRecorder.keptFiles + 5) {
-            try "\(i) O pid=1\n".write(to: own, atomically: true, encoding: .utf8)
-            XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+            try append("\(i) O pid=1\n", to: mine)
+            XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
         }
         let lines = LaunchLog.read(folder).split(separator: "\n")
         XCTAssertEqual(lines.count, LaunchRecorder.keptFiles)

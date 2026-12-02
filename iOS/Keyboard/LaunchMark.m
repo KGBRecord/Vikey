@@ -11,11 +11,14 @@
 // died that way. Plain C, a few microseconds: nothing here may slow the launch (D64).
 
 static double launchUptime = 0;
+static char logPath[1024];
 
 double VKLaunchUptime(void) { return launchUptime; }
 
+const char *VKLaunchLogPath(void) { return logPath[0] ? logPath : NULL; }
+
 void VKWriteLaunchLine(const char *path) {
-    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0600);
+    int fd = open(path, O_WRONLY | O_APPEND | O_CREAT, 0600);
     if (fd < 0) return;
     time_t now = time(NULL);
     struct tm tm;
@@ -34,7 +37,13 @@ __attribute__((constructor)) static void VKMarkLaunch(void) {
     launchUptime = up.tv_sec + up.tv_nsec / 1e9;
     const char *home = getenv("HOME");   // the keyboard's own container: writable without Full Access
     if (!home) return;
-    char path[1024];
-    if (snprintf(path, sizeof path, "%s/Library/Caches/" VK_LAUNCH_FILE, home) >= (int)sizeof path) return;
-    VKWriteLaunchLine(path);
+    time_t now = time(NULL);
+    struct tm tm;
+    localtime_r(&now, &tm);
+    char stamp[20];
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tm);
+    // this process's own file: no other process writes to it (LaunchRecorder.swift)
+    if (snprintf(logPath, sizeof logPath, "%s/Library/Caches/" VK_LAUNCH_FILE ".%s-%d.live", home, stamp, getpid())
+        >= (int)sizeof logPath) { logPath[0] = 0; return; }
+    VKWriteLaunchLine(logPath);
 }
