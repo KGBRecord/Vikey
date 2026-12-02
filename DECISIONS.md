@@ -5,6 +5,18 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
+## 71. The keyboard's launch log: catch iOS's launch crash on the phone (iOS)
+
+**Status:** Agreed (2026-12-02): built in 1.0.6 (70). Tony: "Cant you so something to collect the original error to fix the root cause?", then "I will install the version with launch log so I can give you the debug log when more future show up".
+
+**Why.** D70's crash happens inside iOS before any Vikey code runs, and the phone keeps nothing the user can find. Xcode's reports (13 of them) arrive days later, without what the phone was doing. 12 of the 13 hit a keyboard process 0-2 seconds after it started.
+
+**What.** Each keyboard process writes one line when it starts (`Keyboard/LaunchMark.m`, a C constructor: a few microseconds, before iOS starts any opening), and Vikey adds one when its controller loads, when the keyboard shows and when it closes, with the time since the start, the memory and Full Access. No typed text. The lines go to the keyboard's own Caches; with Full Access they move to the app group. A process whose lines stop at its start line was stopped by iOS at launch; one that stops at "loaded" died in Vikey's own loading; one that stops at "shown" died while the keyboard was up.
+
+**Where.** The Vikey app's hidden menu (tap Phiên bản 5 times): counts of each kind, the last stop, "Gửi nhật ký khởi động" to share the log and a button to clear it. The times match Xcode's crash reports, so each stop can be paired with its stack.
+
+**Tests.** `LaunchLogTests` (4): the summary, the start line's format and file, and the move to the app group with and without access.
+
 ## 70. Opening the keyboard: iOS's own crash no longer takes Vikey down (iOS)
 
 **Status:** Rejected (2026-12-02): built in TestFlight 1.0.6 (68), removed in 1.0.6 (69). Asked 2026-11-30 (Tony: "Started seeing vikey crash again after upgrading my iphonr to the latest version. Ios 27.2.1", and he sees "the bare ios keyboard").
