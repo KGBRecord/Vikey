@@ -32,14 +32,6 @@ enum LaunchLog {
         return (old ?? "") + files(in: folder).compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }.joined()
     }
 
-    /// Also tells the keyboard to drop the batches it still holds from before now (waiting without Full Access).
-    static func clear() {
-        VKSettings.defaults.set(Date().timeIntervalSince1970, forKey: VKSettings.Key.launchLogCleared)
-        guard let folder else { return }
-        try? FileManager.default.removeItem(at: folder)
-        try? FileManager.default.removeItem(at: legacyFile(of: folder))
-    }
-
     private static func legacyFile(of folder: URL) -> URL { folder.deletingLastPathComponent().appendingPathComponent(fileName) }
 
     /// How the keyboard processes in a log ended. One still running isn't judged.

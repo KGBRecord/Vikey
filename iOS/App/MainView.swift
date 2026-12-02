@@ -162,7 +162,6 @@ extension MainView {
             ShareLink(item: launchText, subject: Text("Vikey launch log")) {
                 Label("Gửi nhật ký khởi động", systemImage: "square.and.arrow.up")
             }
-            Button("Xoá nhật ký khởi động", role: .destructive) { LaunchLog.clear(); launchText = "" }
         }
     }
 

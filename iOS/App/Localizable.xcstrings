@@ -1275,22 +1275,6 @@
         }
       }
     },
-    "Xoá nhật ký khởi động": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Clear launch log"
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Xoá nhật ký khởi động"
-          }
-        }
-      }
-    },
     "Lần dừng gần nhất: sau %@": {
       "localizations": {
         "en": {

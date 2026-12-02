@@ -23,8 +23,6 @@ enum VKSettings {
         static let autoCorrect = "AutoCorrect"
         /// The app's secret debug menu: "review:<time>" or "bug:<time>" shows that nudge the next time the keyboard opens.
         static let debugNudge = "DebugNudge"
-        /// When the app last cleared the launch log (seconds since 1970): the keyboard drops batches taken before it.
-        static let launchLogCleared = "LaunchLogCleared"
     }
 
     static let defaultValues: [String: Any] = [

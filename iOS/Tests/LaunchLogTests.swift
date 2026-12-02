@@ -196,27 +196,6 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\nc S pid=3\n")
     }
 
-    /// The app cleared the log while lines waited in the keyboard (no Full Access): in a batch, in the file of a
-    /// process that's gone, or earlier in this process's own file. None reach the app; the lines after the clear do.
-    func testAClearDropsTheLinesWrittenBeforeIt() throws {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let cleared = (Date().timeIntervalSince1970).rounded(.down)
-        let before = f.string(from: Date(timeIntervalSince1970: cleared - 60))
-        let after = f.string(from: Date(timeIntervalSince1970: cleared + 60))
-        let mine = liveFile(getpid()), gone = liveFile(4243, "20261202-194001")
-        let blocked = dir.appendingPathComponent("blocked")
-        try Data().write(to: blocked)
-        try append("\(before) S pid=1\n", to: mine)
-        XCTAssertFalse(LaunchRecorder.move(live: mine, to: blocked.appendingPathComponent("launch-log"), clearedAt: 0))   // a batch waits
-        try append("\(before) S pid=4243\n", to: gone)
-        try append("\(before) C pid=\(getpid())\n\(after) O pid=\(getpid())\n", to: mine)
-        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: { $0 != 4243 }, clearedAt: cleared))
-        XCTAssertEqual(LaunchLog.read(folder), "\(after) O pid=\(getpid())\n")
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted(), ["blocked", "group"])
-    }
-
     func testTheFolderKeepsTheNewestBatches() throws {
         let mine = liveFile(getpid())
         for i in 0..<(LaunchRecorder.keptFiles + 5) {
