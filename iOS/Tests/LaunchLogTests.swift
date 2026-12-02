@@ -218,6 +218,20 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\nc S pid=3\n")
     }
 
+    /// The clock is set back an hour between this process's show and its close: the close still comes after.
+    func testAClockSetBackKeepsAProcesssBatchesInOrder() throws {
+        let mine = liveFile(getpid())
+        defer { LaunchRecorder.clock = { Date() } }
+        let now = Date()
+        LaunchRecorder.clock = { now.addingTimeInterval(3_600) }
+        try append("2026-12-02 20:40:00 S pid=1\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
+        LaunchRecorder.clock = { now }
+        try append("2026-12-02 19:40:05 X pid=1\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder))
+        XCTAssertEqual(LaunchLog.read(folder), "2026-12-02 20:40:00 S pid=1\n2026-12-02 19:40:05 X pid=1\n")
+    }
+
     func testTheFolderKeepsTheNewestBatches() throws {
         let mine = liveFile(getpid())
         for i in 0..<(LaunchRecorder.keptFiles + 5) {

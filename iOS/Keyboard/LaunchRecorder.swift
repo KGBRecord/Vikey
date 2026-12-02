@@ -93,13 +93,17 @@ enum LaunchRecorder {
     static func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno != ESRCH }
 
     private static var batches = 0   // for unique batch names (moves run on the queue)
+    /// The newest batch time so far: a clock set back doesn't put this process's later batches before its earlier ones.
+    private static var lastTaken = Date.distantPast
+    static var clock: () -> Date = { Date() }   // tests set the clock back
 
     /// Renames a file that nothing writes to anymore into the next batch, unless it's empty.
     private static func take(_ file: URL, in dir: URL) {
         guard let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil else { return }
         guard size > 0 else { unlink(file.path); return }
         batches += 1
-        let name = "\(LaunchLog.fileName).\(batchStamp.string(from: Date()))-\(getpid())-\(String(format: "%05d", batches)).moving"
+        lastTaken = max(lastTaken, clock())
+        let name = "\(LaunchLog.fileName).\(batchStamp.string(from: lastTaken))-\(getpid())-\(String(format: "%05d", batches)).moving"
         _ = rename(file.path, dir.appendingPathComponent(name).path)
     }
 
