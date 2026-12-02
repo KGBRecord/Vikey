@@ -40,43 +40,62 @@ enum LaunchLog {
         /// Processes that stopped at S (iOS's launch), at C (while Vikey loaded) and at O (while the keyboard was up):
         /// the time of each one's last line. It stopped after that; the log can't tell how long after.
         var diedAtLaunch: [String] = [], diedLoading: [String] = [], diedShown: [String] = []
+        /// Of those, the one written last (by the log's order, not by comparing local times).
+        var lastStop: String?
         var failures: Int { diedAtLaunch.count + diedLoading.count + diedShown.count }
     }
 
-    static func summary(_ text: String, isRunning: (Int32) -> Bool = LaunchLog.isRunning) -> Summary {
+    /// `boot`: when the phone booted this time (kern.boottime). A process from another boot isn't running, whatever
+    /// now has its pid.
+    static func summary(_ text: String, isRunning: (Int32) -> Bool = LaunchLog.isRunning, boot: Int = bootTime) -> Summary {
         var s = Summary()
-        var blocks: [(time: String, pid: Int32, last: Character)] = []
+        var blocks: [(time: String, pid: Int32, boot: Int?, last: Character, line: Int)] = []
         var latest: [Int32: Int] = [:]   // pid → its process's block (a pid comes back after a reboot)
         // in the order written: each process's lines come from its own file, in its order (not sorted by the local
         // times, which a daylight-saving change can turn back)
-        for line in text.split(separator: "\n") {
+        for (n, line) in text.split(separator: "\n").enumerated() {
             let parts = line.split(separator: " ")
             guard parts.count >= 4, parts[2].count == 1, let kind = parts[2].first, parts[3].hasPrefix("pid="),
                   let pid = Int32(parts[3].dropFirst(4)) else { continue }
+            let time = "\(parts[0]) \(parts[1])"
             if kind == "O" { s.openings += 1 }
             if kind == "S" {
                 latest[pid] = blocks.count
-                blocks.append(("\(parts[0]) \(parts[1])", pid, kind))
+                let bt = parts.first { $0.hasPrefix("bt=") }.flatMap { Int($0.dropFirst(3)) }
+                blocks.append((time, pid, bt, kind, n))
             } else if let i = latest[pid] {   // by pid: two keyboard processes' lines can interleave
                 blocks[i].last = kind
-                blocks[i].time = "\(parts[0]) \(parts[1])"
+                blocks[i].time = time
+                blocks[i].line = n
             } else {   // its start went out with the folder's oldest files: it begins here
                 latest[pid] = blocks.count
-                blocks.append(("\(parts[0]) \(parts[1])", pid, kind))
+                blocks.append((time, pid, nil, kind, n))
             }
         }
+        var lastLine = -1
         for (i, b) in blocks.enumerated() {
-            if latest[b.pid] == i && isRunning(b.pid) { continue }   // still running: not judged
+            let thisBoot = b.boot.map { sameBoot($0, boot) } ?? true
+            if latest[b.pid] == i && thisBoot && isRunning(b.pid) { continue }   // still running: not judged
             switch b.last {
             case "S": s.diedAtLaunch.append(b.time)
             case "C": s.diedLoading.append(b.time)
             case "O": s.diedShown.append(b.time)
-            default: break
+            default: continue
             }
+            if b.line > lastLine { lastLine = b.line; s.lastStop = b.time }
         }
         return s
     }
 
     /// Whether a process exists (one that can't be signalled, EPERM, does): a keyboard process still running.
     static func isRunning(_ pid: Int32) -> Bool { pid > 0 && (kill(pid, 0) == 0 || errno != ESRCH) }
+
+    /// When the phone booted, in seconds since 1970 (0 when iOS doesn't say).
+    static var bootTime: Int {
+        var t = timeval(), size = MemoryLayout<timeval>.size
+        return sysctlbyname("kern.boottime", &t, &size, nil, 0) == 0 ? t.tv_sec : 0
+    }
+
+    /// The boot time moves a little when the clock is set; two boots are minutes apart at least.
+    static func sameBoot(_ a: Int, _ b: Int) -> Bool { a == 0 || b == 0 || abs(a - b) < 60 }
 }

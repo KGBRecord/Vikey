@@ -153,7 +153,7 @@ extension MainView {
             } else {
                 Text("\(s.openings) lần mở · \(s.diedAtLaunch.count) lần iOS dừng lúc khởi động · \(s.diedLoading.count) lần dừng khi đang tải · \(s.diedShown.count) lần dừng khi đang hiện")
                     .font(.footnote).foregroundStyle(.secondary)
-                if let last = (s.diedAtLaunch + s.diedLoading + s.diedShown).max() {
+                if let last = s.lastStop {
                     Text("Lần dừng gần nhất: sau \(last)").font(.footnote).foregroundStyle(.secondary)
                 }
             }

@@ -6,7 +6,7 @@ import Foundation
 ///
 /// No lock: iOS kills a keyboard it suspends while it holds a file lock in the app group (0xdead10cc), the kind of
 /// stop this log is for. Instead no file is ever written by two processes:
-/// - each process writes only its own file, `launch-log.txt.<time>-<pid>.live` (LaunchMark.m starts it);
+/// - each process writes only its own file, `launch-log.txt.<time>-<boot time>-<pid>.live` (LaunchMark.m starts it);
 /// - only its process turns it into a batch (`launch-log.txt.<time>-<pid>-<n>.moving`), by renaming it on this queue
 ///   after its own writes; a process that is gone writes nothing, so anyone may take its file;
 /// - each batch becomes its own file in the folder, written whole (atomically) and named after the batch, then the
@@ -46,16 +46,18 @@ enum LaunchRecorder {
     /// Moves this process's lines (`live`, written only by this process, on this queue), the files of keyboard
     /// processes that are gone and build 70's single file into the folder, oldest first. Without Full Access the app
     /// group is read-only: batches wait (the newest ~64 KB) for an opening with it. False when nothing moved.
-    @discardableResult static func move(live: URL, to folder: URL?, isAlive: (Int32) -> Bool = LaunchRecorder.isAlive) -> Bool {
+    /// A file of another boot (`boot`: this one's, kern.boottime) is gone, whatever now has its pid.
+    @discardableResult static func move(live: URL, to folder: URL?, isAlive: (Int32) -> Bool = LaunchRecorder.isAlive,
+                                        boot: Int = VKBootTime()) -> Bool {
         let fm = FileManager.default
         let dir = live.deletingLastPathComponent(), prefix = LaunchLog.fileName + "."
         let names = (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
         // older lines first: build 70's file, then processes that are gone, then this one
         if names.contains(LaunchLog.fileName) { take(dir.appendingPathComponent(LaunchLog.fileName), in: dir) }
         for n in names.sorted() where n.hasPrefix(prefix) && n.hasSuffix(".live") && n != live.lastPathComponent {
-            if let pid = Int32(n.dropLast(".live".count).split(separator: "-").last ?? ""), !isAlive(pid) {
-                take(dir.appendingPathComponent(n), in: dir)
-            }
+            let id = n.dropFirst(prefix.count).dropLast(".live".count).split(separator: "-")   // date, time, boot, pid
+            guard id.count == 4, let bt = Int(id[2]), let pid = Int32(id[3]) else { continue }
+            if !LaunchLog.sameBoot(bt, boot) || !isAlive(pid) { take(dir.appendingPathComponent(n), in: dir) }
         }
         take(live, in: dir)
         let waiting = ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])

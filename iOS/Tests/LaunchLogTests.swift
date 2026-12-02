@@ -83,6 +83,28 @@ final class LaunchLogTests: XCTestCase {
         let s = LaunchLog.summary(log, isRunning: { _ in false })
         XCTAssertEqual(s.openings, 1)
         XCTAssertEqual(s.failures, 0)
+
+        // two stops, the second after the clock went back: the last stop is the second, though its time is smaller
+        let stops = """
+        2026-11-01 01:59:58 S pid=10 boot=900s
+        2026-11-01 01:01:30 S pid=11 boot=990s
+        2026-11-01 01:01:30 C pid=11 +150ms v=1.0.6(70) ios=27.2.1
+        """
+        XCTAssertEqual(LaunchLog.summary(stops, isRunning: { _ in false }).lastStop, "2026-11-01 01:01:30")
+    }
+
+    /// A pid comes back after a reboot: a process from another boot is gone, whatever has its pid now. Its file is
+    /// taken and it's judged.
+    func testAProcessFromAnotherBootIsGone() throws {
+        let boot = VKBootTime(), mine = liveFile(getpid())
+        let old = dir.appendingPathComponent("launch-log.txt.20261101-120000-\(boot - 86_400)-4244.live")
+        try append("2026-11-01 12:00:00 S pid=4244 boot=10s bt=\(boot - 86_400)\n", to: old)
+        try append("2026-12-02 19:40:00 S pid=1 boot=10s bt=\(boot)\n", to: mine)
+        XCTAssertTrue(LaunchRecorder.move(live: mine, to: folder, isAlive: { _ in true }))   // 4244 is someone's pid now
+        XCTAssertFalse(FileManager.default.fileExists(atPath: old.path))
+        let s = LaunchLog.summary(LaunchLog.read(folder), isRunning: { _ in true }, boot: boot)
+        XCTAssertEqual(s.diedAtLaunch, ["2026-11-01 12:00:00"])   // pid 1 is this boot's and running: not judged
+        XCTAssertTrue(LaunchLog.sameBoot(boot, boot + 3))           // the clock was set a little
     }
 
     /// LaunchMark.m's line, in the format the summary reads, in this process's own file.
@@ -90,19 +112,19 @@ final class LaunchLogTests: XCTestCase {
         let file = dir.appendingPathComponent("own.txt")
         VKWriteLaunchLine(file.path)
         let line = try String(contentsOf: file, encoding: .utf8)
-        XCTAssertTrue(line.range(of: #"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d S pid=\#(getpid()) boot=\d+s\n$"#, options: .regularExpression) != nil, line)
+        XCTAssertTrue(line.range(of: #"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d S pid=\#(getpid()) boot=\d+s bt=\d+\n$"#, options: .regularExpression) != nil, line)
         XCTAssertEqual(LaunchLog.summary(line, isRunning: { _ in false }).diedAtLaunch.count, 1)
         XCTAssertEqual(LaunchLog.fileName, VK_LAUNCH_FILE)
         // the constructor ran when this process loaded the keyboard's code, into a file of this process's own
         XCTAssertGreaterThan(VKLaunchUptime(), 0)
         let live = try XCTUnwrap(LaunchRecorder.liveURL)
         XCTAssertEqual(live.deletingLastPathComponent().path, ProcessInfo.processInfo.environment["HOME"]! + "/Library/Caches")
-        XCTAssertTrue(live.lastPathComponent.range(of: #"^launch-log\.txt\.\d{8}-\d{6}-\#(getpid())\.live$"#, options: .regularExpression) != nil)
+        XCTAssertTrue(live.lastPathComponent.range(of: #"^launch-log\.txt\.\d{8}-\d{6}-\d+-\#(getpid())\.live$"#, options: .regularExpression) != nil)
         XCTAssertTrue(try String(contentsOf: live, encoding: .utf8).contains(" S pid=\(getpid()) "))
     }
 
     private func liveFile(_ pid: Int32, _ time: String = "20261202-194000") -> URL {
-        dir.appendingPathComponent("launch-log.txt.\(time)-\(pid).live")
+        dir.appendingPathComponent("launch-log.txt.\(time)-\(VKBootTime())-\(pid).live")
     }
 
     private func append(_ text: String, to url: URL) throws {
