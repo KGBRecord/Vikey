@@ -53,10 +53,9 @@ enum LaunchLog {
         var s = Summary()
         var blocks: [(start: String, pid: Int32, last: Character)] = []
         var latest: [Int32: Int] = [:]   // pid → its process's block (a pid comes back after a reboot)
-        // in time order: the folder's files are in the order they were moved, not always the order things happened
-        let lines = text.split(separator: "\n").enumerated()
-            .sorted { ($0.element.prefix(19), $0.offset) < ($1.element.prefix(19), $1.offset) }.map(\.element)
-        for line in lines {
+        // in the order written: each process's lines come from its own file, in its order (not sorted by the local
+        // times, which a daylight-saving change can turn back)
+        for line in text.split(separator: "\n") {
             let parts = line.split(separator: " ")
             guard parts.count >= 4, parts[2].count == 1, let kind = parts[2].first, parts[3].hasPrefix("pid="),
                   let pid = Int32(parts[3].dropFirst(4)) else { continue }

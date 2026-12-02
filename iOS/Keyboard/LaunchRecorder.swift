@@ -35,10 +35,12 @@ enum LaunchRecorder {
         if on, let liveURL { queue.async { _ = move(live: liveURL, to: sharedFolder) } }
     }
 
-    /// The keyboard is going away (viewWillDisappear).
+    /// The keyboard is going away (viewWillDisappear). The close moves too: a process iOS ends later, unseen, has
+    /// then closed normally in the app's copy.
     static func closed() {
         let m = Footprint.read()
         add("X", "n=\(openings) mem=\(Int(m?.now ?? 0))MB peak=\(Int(m?.peak ?? 0))MB")
+        if on, let liveURL { queue.async { _ = move(live: liveURL, to: sharedFolder) } }
     }
 
     /// Moves this process's lines (`live`, written only by this process, on this queue), the files of keyboard
@@ -82,8 +84,8 @@ enum LaunchRecorder {
         return sent
     }
 
-    /// How many moved batches the folder keeps (one per opening, a few hundred bytes each).
-    static let keptFiles = 300
+    /// How many moved batches the folder keeps (two per opening, about a hundred bytes each).
+    static let keptFiles = 600
 
     /// A process that no longer exists can't write to its file. One that can't be signalled (EPERM) counts as alive.
     static func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno != ESRCH }
@@ -107,9 +109,10 @@ enum LaunchRecorder {
         return data.withUnsafeBytes { write(fd, $0.baseAddress, $0.count) } == data.count
     }
 
-    private static let batchStamp: DateFormatter = {   // sorts by name in time order
+    private static let batchStamp: DateFormatter = {   // sorts by name in time order (UTC: no daylight saving)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyyMMdd-HHmmss.SSS"
         return f
     }()

@@ -60,6 +60,19 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(s.failures, 1)
     }
 
+    /// Daylight saving ends: the local clock goes back an hour while a keyboard is up. Its close still counts.
+    func testAClockGoingBackDoesntReorderAProcess() {
+        let log = """
+        2026-11-01 01:59:58 S pid=10 boot=900s
+        2026-11-01 01:59:58 C pid=10 +150ms v=1.0.6(70) ios=27.2.1
+        2026-11-01 01:59:59 O pid=10 +400ms n=1 fa=1 mem=30MB
+        2026-11-01 01:00:01 X pid=10 n=1 mem=33MB peak=36MB
+        """
+        let s = LaunchLog.summary(log, isRunning: { _ in false })
+        XCTAssertEqual(s.openings, 1)
+        XCTAssertEqual(s.failures, 0)
+    }
+
     /// LaunchMark.m's line, in the format the summary reads, in this process's own file.
     func testLaunchLineIsReadable() throws {
         let file = dir.appendingPathComponent("own.txt")
