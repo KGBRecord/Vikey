@@ -40,6 +40,25 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertEqual(LaunchLog.summary(""), LaunchLog.Summary())
     }
 
+    /// Two keyboard processes can overlap: each line counts for its own pid, not for the last start.
+    func testInterleavedProcessesKeepTheirOwnLines() {
+        let log = """
+        2026-12-02 19:40:00 S pid=10 boot=900s
+        2026-12-02 19:40:00 S pid=11 boot=900s
+        2026-12-02 19:40:00 C pid=10 +150ms v=1.0.6(70) ios=27.2.1
+        2026-12-02 19:40:01 O pid=10 +400ms n=1 fa=1 mem=30MB
+        2026-12-02 19:40:02 X pid=10 n=1 mem=33MB peak=36MB
+        2026-12-02 19:40:03 C pid=11 +150ms v=1.0.6(70) ios=27.2.1
+        2026-12-02 19:40:03 O pid=11 +400ms n=1 fa=1 mem=30MB
+        2026-12-02 19:41:00 S pid=12 boot=960s
+        """
+        let s = LaunchLog.summary(log)
+        XCTAssertEqual(s.openings, 2)
+        XCTAssertEqual(s.diedAtLaunch, [])
+        XCTAssertEqual(s.diedShown, ["2026-12-02 19:40:00"])   // pid 11: shown, never closed, and not the last process
+        XCTAssertEqual(s.failures, 1)
+    }
+
     /// LaunchMark.m's line, in the format the summary reads, in the file the recorder moves.
     func testLaunchLineIsReadable() throws {
         let file = dir.appendingPathComponent("own.txt")
@@ -59,7 +78,7 @@ final class LaunchLogTests: XCTestCase {
         try "b C pid=1\n".write(to: own, atomically: true, encoding: .utf8)
         XCTAssertTrue(LaunchRecorder.move(from: own, to: shared))
         XCTAssertEqual(try String(contentsOf: shared, encoding: .utf8), "a S pid=1\nb C pid=1\n")
-        XCTAssertEqual(try Data(contentsOf: own).count, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: own.path))   // taken; a starting process writes a new one
         XCTAssertFalse(LaunchRecorder.move(from: own, to: shared))   // nothing new
     }
 

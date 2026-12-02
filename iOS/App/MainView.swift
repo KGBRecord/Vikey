@@ -113,6 +113,11 @@ struct MainView: View {
         }
         .onChange(of: phase) { _, p in if p == .active { added = KeyboardStatus.isAdded; logText = KBLog.read(); launchText = LaunchLog.read() } }
         .onAppear { logText = KBLog.read(); launchText = LaunchLog.read() }
+        // the keyboard moves its lines while it's up, also over this app's own sample field
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+            logText = KBLog.read(); launchText = LaunchLog.read()
+        }
+        .onChange(of: debugMenu) { _, on in if on { logText = KBLog.read(); launchText = LaunchLog.read() } }
     }
 }
 

@@ -32,14 +32,16 @@ enum LaunchLog {
     static func summary(_ text: String) -> Summary {
         var s = Summary()
         var blocks: [(start: String, last: Character)] = []
+        var latest: [Substring: Int] = [:]   // pid → its process's block (a pid comes back after a reboot)
         for line in text.split(separator: "\n") {
-            let parts = line.split(separator: " ", maxSplits: 3)
-            guard parts.count >= 3, let kind = parts[2].first, parts[2].count == 1 else { continue }
+            let parts = line.split(separator: " ")
+            guard parts.count >= 4, parts[2].count == 1, let kind = parts[2].first, parts[3].hasPrefix("pid=") else { continue }
             if kind == "O" { s.openings += 1 }
             if kind == "S" {
+                latest[parts[3]] = blocks.count
                 blocks.append(("\(parts[0]) \(parts[1])", kind))
-            } else if !blocks.isEmpty {
-                blocks[blocks.count - 1].last = kind
+            } else if let i = latest[parts[3]] {   // by pid: two keyboard processes' lines can interleave
+                blocks[i].last = kind
             }
         }
         for b in blocks.dropLast() {

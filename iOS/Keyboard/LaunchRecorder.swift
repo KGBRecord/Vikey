@@ -33,28 +33,47 @@ enum LaunchRecorder {
         add("X", "n=\(openings) mem=\(Int(m?.now ?? 0))MB peak=\(Int(m?.peak ?? 0))MB")
     }
 
-    /// Appends the keyboard's lines to the shared log and empties its own copy. Without Full Access the app group is
-    /// read-only: the lines stay (the newest 32 KB of them) until an opening with Full Access. False when nothing moved.
+    /// Moves the keyboard's lines to the end of the shared log. Without Full Access the app group is read-only: the
+    /// lines stay (the newest 32 KB of them) until an opening with Full Access. False when nothing moved.
+    /// No lock: a keyboard suspended while holding a file lock in the app group is killed (0xdead10cc), which is the
+    /// kind of stop this log is for. Instead every write is one O_APPEND write (another process's lines can't land
+    /// inside it), the lines are taken by renaming the file (a process starting meanwhile writes a new one, kept for
+    /// next time), and the trim replaces the file atomically.
     @discardableResult static func move(from own: URL, to shared: URL?) -> Bool {
-        guard let data = try? Data(contentsOf: own), !data.isEmpty else { return false }
-        guard let shared, append(data, to: shared) else {
-            if data.count > 64_000 { try? keepTail(of: data, bytes: 32_000).write(to: own) }
+        guard FileManager.default.fileExists(atPath: own.path) else { return false }
+        let fd = shared.map { open($0.path, O_WRONLY | O_APPEND | O_CREAT, 0o600) } ?? -1
+        guard let shared, fd >= 0 else {
+            if let data = try? Data(contentsOf: own), data.count > 64_000 {
+                try? keepTail(of: data, bytes: 32_000).write(to: own, options: .atomic)
+            }
             return false
         }
-        try? Data().write(to: own)
+        defer { close(fd) }
+        let taken = own.deletingLastPathComponent().appendingPathComponent("\(LaunchLog.fileName).\(getpid()).moving")
+        guard rename(own.path, taken.path) == 0 else { return false }
+        defer { unlink(taken.path) }
+        guard let data = try? Data(contentsOf: taken), !data.isEmpty else { return false }
+        guard write(data, to: fd) else {
+            _ = append(data, to: own)   // put them back for the next opening
+            return false
+        }
         if let size = (try? FileManager.default.attributesOfItem(atPath: shared.path)[.size] as? Int) ?? nil, size > 200_000,
            let all = try? Data(contentsOf: shared) {
-            try? keepTail(of: all, bytes: 100_000).write(to: shared)
+            try? keepTail(of: all, bytes: 100_000).write(to: shared, options: .atomic)
         }
         return true
     }
 
+    /// Appends with one O_APPEND write.
     private static func append(_ data: Data, to url: URL) -> Bool {
-        if let h = try? FileHandle(forWritingTo: url) {
-            defer { try? h.close() }
-            return (try? h.seekToEnd()) != nil && (try? h.write(contentsOf: data)) != nil
-        }
-        return (try? data.write(to: url)) != nil
+        let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o600)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        return write(data, to: fd)
+    }
+
+    private static func write(_ data: Data, to fd: Int32) -> Bool {
+        data.withUnsafeBytes { Darwin.write(fd, $0.baseAddress, $0.count) } == data.count
     }
 
     /// The last `bytes` of a log, from the start of a line.
