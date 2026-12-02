@@ -120,6 +120,15 @@ final class LaunchLogTests: XCTestCase {
         XCTAssertFalse(LaunchLog.read(folder).contains("a S pid=1"))   // the oldest went first
     }
 
+    /// Build 70 wrote one file next to the folder: the app still reads it, first, and clears it with the rest.
+    func testBuild70sFileIsReadFirst() throws {
+        let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
+        try "b S pid=2\n".write(to: own, atomically: true, encoding: .utf8)
+        XCTAssertTrue(LaunchRecorder.move(from: own, to: folder))
+        try "a S pid=1\n".write(to: dir.appendingPathComponent("group/" + LaunchLog.fileName), atomically: true, encoding: .utf8)
+        XCTAssertEqual(LaunchLog.read(folder), "a S pid=1\nb S pid=2\n")
+    }
+
     func testTheFolderKeepsTheNewestBatches() throws {
         let own = dir.appendingPathComponent("own.txt"), folder = dir.appendingPathComponent("group/launch-log")
         for i in 0..<(LaunchRecorder.keptFiles + 5) {

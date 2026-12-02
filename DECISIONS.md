@@ -15,7 +15,7 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 **Where.** The Vikey app's hidden menu (tap Phiên bản 5 times): counts of each kind, the last stop, "Gửi nhật ký khởi động" to share the log and a button to clear it. The times match Xcode's crash reports, so each stop can be paired with its stack.
 
-**Tests.** `LaunchLogTests` (7): the summary (also with two processes interleaved), the start line's format and file, the move (in order, nothing left behind), a move cut off midway, waiting without access, and the folder's limit.
+**Tests.** `LaunchLogTests` (8): build 70's single file still read, the summary (also with two processes interleaved), the start line's format and file, the move (in order, nothing left behind), a move cut off midway, waiting without access, and the folder's limit.
 
 ## 70. Opening the keyboard: iOS's own crash no longer takes Vikey down (iOS)
 

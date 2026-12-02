@@ -25,13 +25,20 @@ enum LaunchLog {
             .filter { $0.hasPrefix("launch-") && $0.hasSuffix(".txt") }.sorted()
     }
 
-    /// The whole log, oldest first.
+    /// The whole log, oldest first. Build 70 kept it in one file next to the folder: that comes first.
     static func read(_ folder: URL? = folder) -> String {
         guard let folder else { return "" }
-        return files(in: folder).compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }.joined()
+        let old = try? String(contentsOf: legacyFile(of: folder), encoding: .utf8)
+        return (old ?? "") + files(in: folder).compactMap { try? String(contentsOf: folder.appendingPathComponent($0), encoding: .utf8) }.joined()
     }
 
-    static func clear() { if let folder { try? FileManager.default.removeItem(at: folder) } }
+    static func clear() {
+        guard let folder else { return }
+        try? FileManager.default.removeItem(at: folder)
+        try? FileManager.default.removeItem(at: legacyFile(of: folder))
+    }
+
+    private static func legacyFile(of folder: URL) -> URL { folder.deletingLastPathComponent().appendingPathComponent(fileName) }
 
     /// How the keyboard processes in a log ended. The last process may still be running, so it isn't judged.
     struct Summary: Equatable {
