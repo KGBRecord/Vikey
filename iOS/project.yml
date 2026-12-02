@@ -10,7 +10,7 @@ settings:
     SWIFT_VERSION: "5.10"
     CLANG_CXX_LANGUAGE_STANDARD: c++17
     MARKETING_VERSION: "1.0.6"
-    CURRENT_PROJECT_VERSION: "68"
+    CURRENT_PROJECT_VERSION: "69"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     DEVELOPMENT_LANGUAGE: en
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
@@ -111,7 +111,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.devuap.vikey.ios.tests
-        SWIFT_OBJC_BRIDGING_HEADER: Tests/Tests-Bridging-Header.h
+        SWIFT_OBJC_BRIDGING_HEADER: Keyboard/Keyboard-Bridging-Header.h
         HEADER_SEARCH_PATHS: ["$(SRCROOT)/../Engine", "$(SRCROOT)/../Engine/platforms", "$(SRCROOT)/Shared"]
         GENERATE_INFOPLIST_FILE: YES
   # The keyboard's memory budget (MemoryTests/KeyboardMemoryTests.swift): a bundle of its own, so its process holds

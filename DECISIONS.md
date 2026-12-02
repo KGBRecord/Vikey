@@ -7,13 +7,13 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 
 ## 70. Opening the keyboard: iOS's own crash no longer takes Vikey down (iOS)
 
-**Status:** Agreed (built), 2026-11-30 (Tony: "Started seeing vikey crash again after upgrading my iphonr to the latest version. Ios 27.2.1", and he sees "the bare ios keyboard").
+**Status:** Rejected (2026-12-02): built in TestFlight 1.0.6 (68), removed in 1.0.6 (69). Asked 2026-11-30 (Tony: "Started seeing vikey crash again after upgrading my iphonr to the latest version. Ios 27.2.1", and he sees "the bare ios keyboard").
 
-**Cause.** Xcode's crash reports: 14 crashes from 12 phones in two weeks (Vikey 1.0.2-1.0.5, iOS 18.7, 26.5-26.6 and 27.0-27.3), all with the same stack and no Vikey code on it. When a text field asks for the keyboard, iOS's ExtensionFoundation (`-[EXExtensionContextImplementation _willPerformHostCallback:]`) pings the app through an XPC proxy before it starts the keyboard. Sometimes the proxy says it takes the ping and then throws "`-[_NSXPCDistantObject ___nsx_pingHost:]`: unrecognized selector" (on iOS 18, logging that failure throws instead). Nothing catches it, the keyboard's process dies, and iOS shows its bare keyboard. Read from iOS 26.5's ExtensionFoundation: when the proxy can't take the ping, iOS just goes on without it.
+**Cause.** Xcode's crash reports: 14 crashes from 12 phones in two weeks (Vikey 1.0.2-1.0.5, iOS 18.7, 26.5-26.6 and 27.0-27.3), all with the same stack and no Vikey code on it. When a text field asks for the keyboard, iOS's ExtensionFoundation (`-[EXExtensionContextImplementation _willPerformHostCallback:]`) pings the app through an XPC proxy before it starts the keyboard. Sometimes the proxy says it takes the ping and then throws "`-[_NSXPCDistantObject ___nsx_pingHost:]`: unrecognized selector" (on iOS 18, logging that failure throws instead). Nothing catches it, the keyboard's process dies, and iOS shows its bare keyboard.
 
-**Fix.** `Keyboard/HostPingGuard.m` wraps that iOS method when the keyboard loads: an exception thrown before iOS goes on is caught, and Vikey goes on the way iOS does without the ping. An exception after that is not caught. If a future iOS changes the method, the guard is not installed.
+**What was tried.** `Keyboard/HostPingGuard.m` wrapped that iOS method when the keyboard loaded: an exception thrown before iOS went on was caught, and Vikey went on the way iOS does without the ping. In the simulator, with the exception forced, Vikey came up.
 
-**Result.** In the simulator, with the same exception forced (DEBUG builds: `/tmp/vikey-host-ping-fault`): without the guard Vikey dies with the phones' stack and iOS swaps in its keyboard; with it, Vikey comes up (for that one opening without the field's return key and layout, which iOS didn't send), and the next opening is normal. Tests `HostPingGuardTests` (6).
+**Why it was removed.** On Tony's iPhone (build 68, 2026-12-02) Vikey came up, but its link to the text field was dead: keys moved the suggestion bar and no text reached the app (screen recording in Telegram). At other openings no keyboard showed, or iOS swapped in another keyboard after a couple of seconds of vibration. A keyboard that types nothing is worse than iOS's bare keyboard, so the guard is gone and the crash is back to how 1.0.5 handles it. The crash itself is still open.
 
 ## 69. A word typed twice: "hí hí" stays Vietnamese
 
