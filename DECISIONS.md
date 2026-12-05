@@ -5,7 +5,7 @@ Each entry records what was asked, what was decided, and its status. Newest firs
 
 Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built yet), **Rejected**.
 
-## 69. A "Bàn phím" tab: the user chooses which keyboards Vikey types on (Mac)
+## 72. A "Bàn phím" tab: the user chooses which keyboards Vikey types on (Mac)
 
 **Status:** Proposed (pull request). Not in a build yet.
 
@@ -17,6 +17,44 @@ Status values: **Shipped** (in a build Tony has), **Agreed** (decided, not built
 **Tests.** Mac app level, run by hand on a Mac (see the pull request). `Engine/` and the other platforms are untouched.
 
 ---
+
+## 71. The keyboard's launch log: catch iOS's launch crash on the phone (iOS)
+
+**Status:** Agreed (2026-12-02): built in 1.0.6 (70), hardened in 1.0.6 (71). Tony: "Cant you so something to collect the original error to fix the root cause?", then "I will install the version with launch log so I can give you the debug log when more future show up".
+
+**Why.** D70's crash happens inside iOS before any Vikey code runs, and the phone keeps nothing the user can find. Xcode's reports (13 of them) arrive days later, without what the phone was doing. 12 of the 13 hit a keyboard process 0-2 seconds after it started.
+
+**What.** Each keyboard process writes one line when it starts (`Keyboard/LaunchMark.m`, a C constructor: a few microseconds, before iOS starts any opening), and Vikey adds one when its controller loads, when the keyboard shows and when it closes, with the time since the start, the memory and Full Access. No typed text. The lines go to the keyboard's own Caches; with Full Access they move to the app group. No file lock (iOS kills a keyboard that it suspends while it holds one in the app group), and no file is written by two processes: each keyboard process writes only its own file; only that process turns it into a batch (or anyone, once the process is gone); each batch becomes its own file in the app group's launch-log folder, written whole and named after the batch (by UTC time that never goes back within a process), before the batch is deleted. A move cut off anywhere is sent again later as the same file, so no line is lost or doubled. The keyboard moves its lines when it shows and when it closes. The summary reads each process's lines in the order written (not by local time, which daylight saving can turn back), matches them to processes by pid (one whose start went out with the folder's oldest files begins at its first line left) and doesn't judge a process that is still running (by pid and boot time: a process from another boot is gone, whatever has its pid now). There is no clear button: the folder keeps itself to the newest 600 files, and a clear would have to reach lines still waiting in the keyboard. The menu's last stop is the last one in the log's order, shown as the time of that process's last line: it stopped after that. A process whose lines stop at its start line was stopped by iOS at launch; one that stops at "loaded" died in Vikey's own loading; one that stops at "shown" died while the keyboard was up.
+
+**Where.** The Vikey app's hidden menu (tap Phiên bản 5 times): counts of each kind, the last stop, "Gửi nhật ký khởi động" to share the log. The times match Xcode's crash reports, so each stop can be paired with its stack.
+
+**Tests.** `LaunchLogTests` (14): a writer whose file was taken, a clock set back, a process from another boot, a process whose start went out, a clock going back an hour, another process's file left alone while it runs, build 70's files still read, the summary (also with two processes interleaved), the start line's format and file, the move (in order, nothing left behind), a move cut off midway, waiting without access, and the folder's limit.
+
+## 70. Opening the keyboard: iOS's own crash no longer takes Vikey down (iOS)
+
+**Status:** Rejected (2026-12-02): built in TestFlight 1.0.6 (68), removed in 1.0.6 (69). Asked 2026-11-30 (Tony: "Started seeing vikey crash again after upgrading my iphonr to the latest version. Ios 27.2.1", and he sees "the bare ios keyboard").
+
+**Cause.** Xcode's crash reports: 14 crashes from 12 phones in two weeks (Vikey 1.0.2-1.0.5, iOS 18.7, 26.5-26.6 and 27.0-27.3), all with the same stack and no Vikey code on it. When a text field asks for the keyboard, iOS's ExtensionFoundation (`-[EXExtensionContextImplementation _willPerformHostCallback:]`) pings the app through an XPC proxy before it starts the keyboard. Sometimes the proxy says it takes the ping and then throws "`-[_NSXPCDistantObject ___nsx_pingHost:]`: unrecognized selector" (on iOS 18, logging that failure throws instead). Nothing catches it, the keyboard's process dies, and iOS shows its bare keyboard.
+
+**What was tried.** `Keyboard/HostPingGuard.m` wrapped that iOS method when the keyboard loaded: an exception thrown before iOS went on was caught, and Vikey went on the way iOS does without the ping. In the simulator, with the exception forced, Vikey came up.
+
+**Why it was removed.** On Tony's iPhone (build 68, 2026-12-02) Vikey came up, but its link to the text field was dead: keys moved the suggestion bar and no text reached the app (screen recording in Telegram). At other openings no keyboard showed, or iOS swapped in another keyboard after a couple of seconds of vibration. A keyboard that types nothing is worse than iOS's bare keyboard, so the guard is gone and the crash is back to how 1.0.5 handles it. The crash itself is still open.
+
+## 69. A word typed twice: "hí hí" stays Vietnamese
+
+**Status:** Agreed (2026-11-26): a bug fix (a user's report, via Tony), in PR #146.
+
+**Problem.** In Vietnamese mode, "his his " gave "his his " and switched to English. The user meant "hí hí", a laugh. "hí" is rare in the word lists (about 8 per million, just below the Vietnamese floor, `AS_VN_FLOOR`), and "his" is very common, so the first word goes English. The second "his" is then typed in English mode and stays English.
+
+**Fix.** English rarely types the same word twice. Vietnamese often does ("hí hí", "hé hé"). The word-pair data (D30) says how often real text doubles each reading.
+- English mode, right after auto switch put a word back to English: the same keys again go Vietnamese, both words, when real text doubles the Vietnamese reading at least 10x more often than the English one. "hí hí" 117 vs "his his" 10; "hé hé" 35 vs 0.
+- Vietnamese mode: the same keys right after a word that stayed Vietnamese, or that auto switch just turned Vietnamese, stay Vietnamese. So "hí hí hí" stays.
+- The pair counts are compared as they are (117 ≥ 10 × 10), without smoothing.
+- After the cursor moves away (←), a word typed there doesn't repeat the one before. Back at the same spot (← →), it still does, like the look-back words (D51).
+- Backspace into that word forgets it: delete both words, type "his " again, and it's English. Backspace over the space only ("hí hí" ⌫ ",") keeps it.
+- Not changed: "his" alone is still English. "yes yes", "test test", "is is", "how how" stay English: real text doubles the English word more.
+
+**Result.** Typing each of the 8,000 most common English words twice in Vietnamese mode: 4 change ("hí hí", "hé hé", "kên kên", "tóp tóp"). Goldens, metrics and realistic typing unchanged. Rules D69 (12 cases), reported bug R22, `driver/undo_test` (3 cases).
 
 ## 68. Frequently Used emoji: kept without Full Access, ranked like Apple's (iOS, Mac)
 
