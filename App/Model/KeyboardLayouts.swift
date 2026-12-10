@@ -1,7 +1,7 @@
 import AppKit
 import Carbon
 
-/// Keyboards (macOS input sources) the user has added to Vikey's "Bàn phím" tab, each with a switch: does Vikey type
+/// Keyboards (macOS input sources) the user has added to Vikey's "Nâng cao" tab, each with a switch: does Vikey type
 /// Vietnamese on it. A keyboard that isn't in the list is left to Vikey's own guess
 /// (VikeyCore.inputSourceIsIgnoredByDefault: Japanese, Chinese... keyboards are ignored, Latin ones are used).
 /// The list is a UserDefaults dictionary (PrefKey.keyboardOverrides: input source id -> 1 / 0) that VikeyCore.mm reads

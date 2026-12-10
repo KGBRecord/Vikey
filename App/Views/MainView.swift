@@ -58,8 +58,9 @@ struct MainView: View {
                 case "auto": Section { autoRows }
                 case "viet": Section { vietRows }
                 case "emoji": Section { emojiRows }
-                case "excluded": Section { excludedRows }
-                case "keyboard": Section { keyboardRows }
+                case "advanced":
+                    Section("Loại trừ") { excludedRows }
+                    Section("Bàn phím") { keyboardRows }
                 default:
                     Section { hotkeyRows }
                     Section { generalRows }
@@ -82,12 +83,12 @@ struct MainView: View {
 
     private static let tabs: [(id: String, title: String, icon: String)] = [
         ("general", "Chung", "gearshape"), ("auto", "Tự chuyển", "arrow.left.arrow.right"),
-        ("viet", "Gõ tiếng Việt", "character.cursor.ibeam"), ("emoji", "Emoji", "face.smiling"), ("excluded", "Loại trừ", "nosign"), ("keyboard", "Bàn phím", "keyboard"),
+        ("viet", "Gõ tiếng Việt", "character.cursor.ibeam"), ("emoji", "Emoji", "face.smiling"), ("advanced", "Nâng cao", "slider.horizontal.3"),
     ]
 
     private func select(_ id: String) {
         tab = id
-        if id == "keyboard" { installedKeyboards = KeyboardLayouts.installed(); keyboardChoices = KeyboardLayouts.overrides }   // keyboards may have been added in System Settings
+        if id == "advanced" { installedKeyboards = KeyboardLayouts.installed(); keyboardChoices = KeyboardLayouts.overrides }   // keyboards may have been added in System Settings
     }
 
     private var tabBar: some View {
@@ -219,7 +220,7 @@ struct MainView: View {
                 }
     }
     @ViewBuilder private var keyboardRows: some View {
-                Text("Chọn bàn phím Vikey gõ tiếng Việt. Bàn phím không có trong danh sách: Vikey tự đoán (bỏ qua bàn phím tiếng Nhật, Trung, Hàn...). Thêm bàn phím của bạn, kể cả bàn phím tự tạo, rồi bật hoặc tắt.")
+                Text("Vikey tự đoán theo ngôn ngữ của bàn phím: bàn phím tiếng Nhật, Trung, Hàn... thì Vikey không gõ, để bộ gõ của chúng làm việc. Đoán sai (ví dụ bàn phím bạn tự tạo)? Thêm bàn phím vào đây rồi bật để Vikey gõ tiếng Việt trên đó, hoặc tắt để Vikey nhường. Bàn phím không có trong danh sách vẫn theo cách đoán.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 ForEach(keyboardChoices.keys.sorted(), id: \.self) { id in
