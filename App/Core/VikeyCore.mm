@@ -137,7 +137,7 @@ extern "C" {
 
     static bool UndoAutoFixWithBackspace();
     static void TLUndo();
-    int vTypingLogKeys = 1;                     // record the keys of each word in the typing log
+    int vTypingLogKeys = 0;                     // record the keys of each word in the typing log (opt-in: off by default)
     int vTypingLogEnabled = 0;                  // the typing log is a debug feature: off unless turned on
     static NSString* _tlApp = @"";              // bundle id of the app being typed in, for the log
     void TLFlush();
@@ -391,7 +391,7 @@ extern "C" {
         vAutoSwitchByTyping = AutoSwitchPaused() ? 0 : AutoSwitchForApp(_frontMostApp);
         _excludedApps = [NSSet setWithArray:[d arrayForKey:@"ExcludedApps"] ?: @[]];
         UpdateFrontExcluded();
-        vTypingLogKeys = get(@"TypingLogKeys", 1);
+        vTypingLogKeys = get(@"TypingLogKeys", 0);
         vTypingLogEnabled = get(@"TypingLogEnabled", 0);
         int hotkey = get(@"SwitchKeyStatus", 0);
         vSwitchKeyStatus = hotkey ? hotkey : 0x7A000206;  // default ⌥Z
