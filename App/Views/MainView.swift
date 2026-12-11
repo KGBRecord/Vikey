@@ -31,6 +31,9 @@ struct MainView: View {
             page
             ScrollView { page }
         }
+        .onAppear {
+            if tab == "excluded" { tab = "advanced" }   // the Exclusions tab is a section of Advanced now: a window left on it opens there
+        }
         .onPreferenceChange(ContentHeightPreferenceKey.self) { newHeight in
             guard newHeight > 0, abs(newHeight - lastContentHeight) > 1 else { return }
             lastContentHeight = newHeight
@@ -100,7 +103,7 @@ struct MainView: View {
                         Image(systemName: t.icon).font(.system(size: 18)).frame(height: 22)
                         Text(t.title).font(.system(size: 11))
                     }
-                    .frame(width: 72, height: 50)
+                    .frame(width: 80, height: 50)
                     .foregroundStyle(on ? Color.accentColor : Color.secondary)
                     .background(RoundedRectangle(cornerRadius: 8).fill(on ? Color.primary.opacity(0.08) : .clear))
                     .contentShape(Rectangle())
