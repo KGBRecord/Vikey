@@ -33,6 +33,10 @@ struct MainView: View {
         }
         .onAppear {
             if tab == "excluded" { tab = "advanced" }   // the Exclusions tab is a section of Advanced now: a window left on it opens there
+            if tab == "advanced" { refreshKeyboards() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in    // a keyboard added in System Settings while the window was open
+            if tab == "advanced" { refreshKeyboards() }
         }
         .onPreferenceChange(ContentHeightPreferenceKey.self) { newHeight in
             guard newHeight > 0, abs(newHeight - lastContentHeight) > 1 else { return }
@@ -91,7 +95,13 @@ struct MainView: View {
 
     private func select(_ id: String) {
         tab = id
-        if id == "advanced" { installedKeyboards = KeyboardLayouts.installed(); keyboardChoices = KeyboardLayouts.overrides }   // keyboards may have been added in System Settings
+        if id == "advanced" { refreshKeyboards() }
+    }
+
+    /// The Advanced tab's lists: keyboards may have been added or removed in System Settings since they were read.
+    private func refreshKeyboards() {
+        installedKeyboards = KeyboardLayouts.installed()
+        keyboardChoices = KeyboardLayouts.overrides
     }
 
     private var tabBar: some View {
